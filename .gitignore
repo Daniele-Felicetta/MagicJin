@@ -1,0 +1,25 @@
+# Cache dell'editor Godot (rigenerata automaticamente)
+.godot/
+
+# Esportazione release: MagicJin.exe pesa ~106 MB, oltre il limite di 100 MB per file di GitHub
+MagicJinGodot/Esportato/
+
+# Binari di build e pacchetti esportati, ovunque
+*.exe
+*.pck
+
+# Screenshot generati dai test (lo .gdignore resta tracciato)
+MagicJinGodot/shots/*.png
+
+# Segreti e configurazioni personali
+.env
+.env.*
+*.pem
+*.key
+*.keystore
+*.jks
+.claude/settings.local.json
+
+# File di sistema Windows
+Thumbs.db
+desktop.ini
