@@ -18,7 +18,7 @@ var h := Cfg.LEVEL_H
 var t := PackedByteArray()
 var mat := PackedByteArray()
 var inner := PackedByteArray()
-var zones: Array = []          # [tile_x_inizio, nome, materiale]
+var zones: Array = []          # [tile_x_inizio, nome, materiale, frase del cartiglio]
 var spawns: Array = []         # [tipo, tx, hb, dormiente]
 var pickups: Array = []        # [tipo, tx, hb]
 var checkpoints: Array = []    # [tx, hb]
@@ -26,23 +26,45 @@ var relics: Array = []         # [tx, hb]  reliquie nascoste
 var barrels: Array = []        # [tx, hb]  barili di polvere nera
 var epitaphs: Array = []       # [tx, hb, testo]
 var secret_walls: Array = []   # [tx_da, tx_a, hb_da, hb_a]  muri incrinati che saltano con un barile (tile solide finche' non esplodono)
-var gate := {}                 # x0, x1, y0, y1 (tile), trigger (px)
 var portal_tx := 211
 var boss_tx := 197
 var ceilings: Array = []       # [x0, x1, hb] per le luci/atmosfera
 var vents: Array = []          # [tx, hb, fase]  getti di fiamma dal pavimento
 var pendulums: Array = []      # [tx, hb_soffitto, lunghezza, fase]  lame oscillanti appese al soffitto
 var falling: Array = []        # [tx, hb_soffitto]  punte che cadono quando la strega passa sotto
+# --- comuni alla discesa (rogue-lite) ---
+var rogue := false             # livello generato per la discesa
+var theme := 0                 # piano della discesa (0..3): luci, nebbia, decorazioni
+var gates: Array = []          # Rect2i (tile) dei passaggi con cancellata
+var start_px := Vector2.ZERO
+var portal_pos := Vector2.ZERO
+var portal_open := false       # il portale d'uscita e' gia' aperto (livelli della discesa)
+var rooms: Array = []          # stanze del dungeon (vedi DungeonLayout)
+var cols := 0                  # griglia del dungeon
+var rows := 0
+var origin := Vector2i.ZERO    # tile in alto a sinistra della stanza (0, 0)
+var objects: Array = []        # [tipo, posizione px, parametri]: forzieri, mercante, grimorio, fontana...
+var arena := {}                # livello del boss: tipo, soglia, punto di comparsa, limiti, cancellate
+var crow_spots: Array = []     # Vector2: corvi appollaiati
+var bat_roosts: Array = []     # {x0, x1 (tile), ceil, floor (px), n, avoid}: pipistrelli sotto i soffitti
 
-func _init() -> void:
+func _init(p_w: int = 0, p_h: int = 0) -> void:
+	if p_w > 0:                  # mappa vuota per la discesa: la scava il generatore
+		w = p_w
+		h = p_h
+		rogue = true
+		t.resize(w * h)
+		mat.resize(w * h)
+		inner.resize(w * h)
+		return
 	t.resize(w * h)
 	mat.resize(w * h)
 	inner.resize(w * h)
 	zones = [
-		[0, "Il Cimitero Maledetto", M_EARTH],
-		[64, "Le Catacombe", M_BRICK],
-		[128, "L'Ossario", M_BONE],
-		[176, "La Sala del Re delle Ossa", M_ROYAL],
+		[0, "Il Cimitero Maledetto", M_EARTH, "Le lapidi sussurrano il tuo nome."],
+		[64, "Le Catacombe", M_BRICK, "Ogni passo rimbomba tra le ossa."],
+		[128, "L'Ossario", M_BONE, "Mille teschi, e nessuno ricorda il proprio nome."],
+		[176, "La Sala del Re delle Ossa", M_ROYAL, "Qui il silenzio pesa come una corona."],
 	]
 	_build()
 
@@ -200,8 +222,38 @@ func _build() -> void:
 	for x in range(58, 64):
 		for y in range(h):
 			mat[y * w + x] = M_BRICK
-	gate = {"x0": 177, "x1": 178, "y0": h - 15, "y1": h - 9, "trigger": 184.0 * Cfg.TILE}
+	arena = {"trigger": 184.0 * Cfg.TILE, "x0": 182.0 * Cfg.TILE, "x1": 211.0 * Cfg.TILE, "floor": surface_y(8)}
+	gates = [Rect2i(177, h - 15, 2, 7)]
+	start_px = Vector2(4 * Cfg.TILE + 32, surface_y(8))
+	portal_pos = Vector2(portal_tx * Cfg.TILE + 32, surface_y(8))
 	_populate()
+	_fauna_spots()
+
+# corvi appollaiati sulle lapidi del cimitero e pipistrelli sotto i soffitti
+func _fauna_spots() -> void:
+	for tx in [13, 16, 28, 37, 39, 53, 55]:
+		crow_spots.append(Vector2(tx * Cfg.TILE + 32.0, surface_y(8) - 66.0))
+	for c in ceilings:
+		var count := 11 if int(c[0]) == 64 else (8 if int(c[0]) == 128 else 4)
+		bat_roosts.append({"x0": int(c[0]), "x1": int(c[1]), "ceil": surface_y(int(c[2])),
+			"floor": surface_y(6 if int(c[0]) == 64 else 8), "n": count, "avoid": [107, 111]})   # non sotto la nicchia della reliquia
+
+# piano visivo di un punto (luci, nebbia, particelle): zona nel livello classico, interno/esterno nella discesa
+func theme_at(px: float, py: float) -> int:
+	if not rogue:
+		return zone_index(px)
+	if theme == 0:
+		return 0 if outdoor_at(px, py) else 1
+	return theme
+
+func outdoor_at(px: float, py: float) -> bool:
+	var tx := clampi(floori(px / Cfg.TILE), 0, w - 1)
+	var ty := floori(py / Cfg.TILE)
+	if ty < 0:
+		return true
+	if ty >= h:
+		return false
+	return inner[ty * w + tx] == 0
 
 func _populate() -> void:
 	# [tipo, tx, hb, dormiente]

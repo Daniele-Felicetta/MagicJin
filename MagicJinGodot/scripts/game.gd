@@ -11,10 +11,16 @@ var world: Node2D
 var canvas_mod: CanvasModulate
 var post_mat: ShaderMaterial
 var debris: Debris
-var gate: Gate
+var gate: Gate                 # la cancellata del boss nell'avventura (gates[0])
+var gates: Array = []          # tutte le cancellate del livello (nella discesa anche quelle delle stanze sigillate)
 var portal: Portal
-var boss: Boss
+var boss: Enemy
 var boss_state := 0            # 0 = non iniziato, 1 = in corso, 2 = sconfitto
+var run: Run                   # la discesa in corso (null nell'avventura classica)
+var director: Director         # regista della discesa: piani, livelli, stanze, boss
+var interactables: Array = []  # forzieri, bancarelle, grimori, fontane (discesa)
+var focus_interact: Interact   # quello usabile a portata di mano (E o F)
+var outdoor_k := 1.0           # discesa: quanto la strega e' all'aperto (luna, pioggia)
 var enemies: Array = []
 var projs: Array = []
 var pickups: Array = []
@@ -29,6 +35,7 @@ var damage_flash := 0.0
 var note_text := ""
 var note_t := 0.0
 var banner_text := ""
+var banner_sub := ""            # riga piccola sotto il cartiglio (la frase della zona)
 var banner_t := 0.0
 var banner_max := 1.0
 var cam_pos := Vector2(960, 540)
@@ -99,9 +106,12 @@ const FOG_ZONES := [
 func _ready() -> void:
 	Inp.setup()
 	_parse_args()
-	Settings.dev = args.has("bot") or args.has("perf") or args.has("shot") or args.has("spawn") or args.has("tp") or args.has("state") or args.has("noai") or args.has("boon")
+	Settings.dev = args.has("bot") or args.has("perf") or args.has("shot") or args.has("spawn") or args.has("tp") or args.has("state") or args.has("noai") or args.has("boon") or args.has("rogue") or args.has("cenere")
 	Settings.G = self
 	Settings.load_all()
+	Meta.load_all()
+	if args.has("cenere"):                      # solo per le prove: cenere al Santuario (non si salva)
+		Meta.cenere = int(args["cenere"])
 	Settings.apply_window()
 	if args.has("fullscreen"):
 		Settings.set_fullscreen(true, false)       # solo per le prove: schermo intero senza toccare le impostazioni salvate
@@ -112,6 +122,9 @@ func _ready() -> void:
 	if args.has("bolt"):
 		next_bolt = float(args["bolt"])        # per le prove: il primo fulmine arriva dopo questi secondi
 	_build_world()
+	director = Director.new()
+	add_child(director)
+	director.setup(self)
 	Sfx.init(self)
 	if args.has("mute"):
 		Sfx.muted = true
@@ -120,8 +133,10 @@ func _ready() -> void:
 	if args.has("nohint") or not Settings.hints:
 		hud.hint_t = 0.0
 	Sfx.start_music()
-	if not (args.has("play") or args.has("bot") or args.has("shot") or args.has("spawn")):
+	if not (args.has("play") or args.has("bot") or args.has("shot") or args.has("spawn") or args.has("rogue")):
 		state = "title"
+	if args.has("rogue"):                       # solo per le prove: --rogue=seme avvia subito una discesa
+		start_rogue(int(args["rogue"]) if String(args["rogue"]).is_valid_int() else -1)
 	if args.has("state"):
 		state = args["state"]
 	if args.has("offer"):                       # solo per le prove: apre subito la scelta del dono
@@ -257,24 +272,17 @@ func _start_bot() -> void:
 		cam.zoom = Vector2(z, z)
 
 func new_game() -> void:
-	WorldBuilder.clear(self)
-	fx.clear()
-	WorldBuilder.populate(self)
-	score = 0
-	kills = 0
-	deaths = 0
-	dodges = 0
-	relics = 0
-	relics_total = level.data.relics.size()
-	combo = 0
-	combo_t = 0.0
-	combo_max = 0
-	new_record = false
-	boons.clear()
-	play_time = 0.0
+	run = null
+	if level.data.rogue:                          # si torna dalla discesa: ricarica il livello dell'avventura
+		StageLoader.apply(self, LevelData.new())
+	else:
+		WorldBuilder.clear(self)
+		fx.clear()
+		WorldBuilder.populate(self)
+	reset_stats()
 	banner_t = 0.0
 	slow_t = 0.0
-	respawn_pos = Vector2(4 * 64 + 32, level.data.surface_y(8))
+	respawn_pos = level.data.start_px
 	if args.has("tp"):
 		var tx := int(args["tp"])
 		respawn_pos = Vector2(tx * 64 + 32, level.data.surface_y(level.data.surface_hb(tx)))
@@ -292,6 +300,25 @@ func new_game() -> void:
 		hud.hp_disp = float(player.hp)
 		hud.mana_disp = player.mana
 	_start_bot()
+
+# contatori di una partita (avventura o discesa) azzerati
+func reset_stats() -> void:
+	score = 0
+	kills = 0
+	deaths = 0
+	dodges = 0
+	relics = 0
+	relics_total = level.data.relics.size()
+	combo = 0
+	combo_t = 0.0
+	combo_max = 0
+	new_record = false
+	boons.clear()
+	play_time = 0.0
+
+# nuova discesa roguelite (dal titolo)
+func start_rogue(seed_v: int = -1) -> void:
+	director.start_run(seed_v)
 
 # Solo per le prove: fa scoppiare subito una magia 260 px davanti alla strega (evento "boom" del bot)
 func dev_boom(k: String) -> void:
@@ -339,7 +366,10 @@ func mouse_world() -> Vector2:
 	return get_global_mouse_position()
 
 func wind_at(p: Vector2) -> Vector2:
-	var base := 70.0 if p.x < 64 * 64 else 18.0
+	var open_air := p.x < 64 * 64
+	if level.data.rogue:
+		open_air = level.data.outdoor_at(p.x, p.y)
+	var base := 70.0 if open_air else 18.0
 	return Vector2(sin(time * 0.55 + p.x * 0.0013) * 55.0 + base, 0.0)
 
 func hud_note(s: String, dur: float = 1.2) -> void:
@@ -354,7 +384,6 @@ func offer_boons() -> void:
 	var list := Boons.offer(self)
 	if list.is_empty() or state != "play":
 		return
-	state = "boon"
 	boon_screen.open(list)
 
 # resti di uno scheletro caduto: per un po' si possono risvegliare (E)
@@ -371,8 +400,9 @@ func add_remains(feet: Vector2) -> void:
 		Minions.tip_done = true
 		hud_note("Premi  E  vicino ai resti per risvegliarli come servi", 4.0)
 
-func banner(s: String, dur: float = 2.6) -> void:
+func banner(s: String, dur: float = 2.6, sub: String = "") -> void:
 	banner_text = s
+	banner_sub = sub
 	banner_t = dur
 	banner_max = dur
 
@@ -381,29 +411,13 @@ func add_proj(p: Proj) -> void:
 	projs.append(p)
 
 func spawn_enemy(kind: String, tx: int, hb: int, dormant: bool) -> Enemy:
-	var feet := Vector2(tx * 64 + 32, level.data.surface_y(hb))
-	var e: Enemy
-	if kind == "boss":
-		var bs := Boss.new()
-		world.add_child(bs)
-		bs.setup(self, feet)
-		e = bs
-	elif kind == "ghost":
-		var gh := Ghost.new()
-		world.add_child(gh)
-		gh.setup(self, feet)
-		e = gh
-	elif kind == "colossus":
-		var co := Colossus.new()
-		world.add_child(co)
-		co.setup(self, feet)
-		e = co
-	else:
-		var sk := Skeleton.new()
-		world.add_child(sk)
-		sk.setup(self, kind, feet, dormant)
-		e = sk
+	return spawn_enemy_at(kind, Vector2(tx * 64 + 32, level.data.surface_y(hb)), dormant)
+
+func spawn_enemy_at(kind: String, feet: Vector2, dormant: bool) -> Enemy:
+	var e := EnemyFactory.make(self, kind, feet, dormant)
 	enemies.append(e)
+	if run != null:
+		run.toughen(e)
 	return e
 
 func drop(pos: Vector2, mana: bool, hp: bool) -> void:
@@ -482,7 +496,7 @@ func _reset_boss() -> void:
 
 func _boss_logic() -> void:
 	var p := player
-	if boss_state == 0 and not p.dead and p.b.x > level.data.gate["trigger"] and p.b.on_ground:
+	if boss_state == 0 and not p.dead and p.b.x > level.data.arena["trigger"] and p.b.on_ground:
 		boss_state = 1
 		gate.close()
 		boss = spawn_enemy("boss", level.data.boss_tx, 8, false) as Boss
@@ -498,9 +512,17 @@ func _boss_logic() -> void:
 				e.hurt(999, {})
 		banner("Il portale è aperto", 3.5)
 
+# la strega e' entrata nel portale: fine dell'avventura, oppure il piano successivo della discesa
+func portal_entered() -> void:
+	if run != null:
+		director.on_portal()
+	else:
+		win()
+
 # ---------- ciclo ----------
 func begin_play() -> void:
 	state = "play"
+	zone_idx = -1                  # dal titolo si entra nella prima zona: il suo cartiglio compare, come in una partita nuova
 	hud.hint_t = 16.0 if (Settings.hints and not args.has("nohint")) else 0.0
 	player.mouse_block = true
 
@@ -516,6 +538,20 @@ func restart() -> void:
 func to_title() -> void:
 	new_game()
 	state = "title"
+
+# dal menu di pausa della discesa: la cenere si salva, poi titolo o uscita
+func leave_run() -> void:
+	director.bank_run()
+	to_title()
+
+func quit_game() -> void:
+	director.bank_run()
+	get_tree().quit()
+
+# chiusura della finestra a meta' discesa: la cenere raccolta non va persa
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and director != null:
+		director.bank_run()
 
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventKey and ev.pressed and not ev.echo and ev.keycode == KEY_F11:
@@ -538,6 +574,13 @@ func _handle_input() -> void:
 			if Inp.pressed("start"):
 				new_game()
 				state = "title"
+		"runover":
+			if not screens.summary_ready():
+				return
+			if Inp.pressed("start"):
+				director.leave_summary()
+			elif Inp.pressed("back"):
+				to_title()
 
 func _physics_process(dt: float) -> void:
 	var t0 := Time.get_ticks_usec()
@@ -574,16 +617,25 @@ func _physics_step(dt: float) -> void:
 		return
 	if fx.freeze_t > 0.0:
 		fx.freeze_t -= dt
+		player.latch_presses()     # il fermo immagine non legge i tasti: salto, scatto e risveglio premuti ora si tengono per la ripresa
 		return
 	var sdt := dt
 	if slow_t > 0.0:
 		slow_t -= dt
 		sdt = dt * 0.3
 	play_time += sdt
+	_update_focus()
 	player.tick(sdt)
 	var alive_e: Array = []
 	for e in enemies:
-		e.tick(sdt)
+		if e.freeze_t > 0.0:                       # congelato: quasi immobile
+			e.freeze_t -= sdt
+			e.tick(sdt * 0.06)
+			e.modulate = Color(0.55, 0.8, 1.5) if e.freeze_t > 0.0 else Color.WHITE
+		else:
+			e.tick(sdt * e.time_mul)
+		if e.elite_fx != null and not e.dead:
+			e.elite_fx.tick(sdt)
 		if e.dead:
 			e.queue_free()
 		else:
@@ -621,10 +673,16 @@ func _physics_step(dt: float) -> void:
 	_tick_lore(sdt)
 	for c in checkpoints:
 		c.tick(sdt)
+	for it in interactables:
+		it.tick(sdt)
 	portal.tick(sdt)
-	gate.tick(sdt)
+	for gt in gates:
+		gt.tick(sdt)
 	debris.tick(sdt)
-	_boss_logic()
+	if run != null:
+		director.tick(sdt)
+	else:
+		_boss_logic()
 	fx.tick(sdt)
 	props.tick(sdt)
 	fauna.tick(sdt)
@@ -638,17 +696,30 @@ func _physics_step(dt: float) -> void:
 	if banner_t > 0.0:
 		banner_t -= dt
 	damage_flash = maxf(0.0, damage_flash - dt * 2.5)
-	var zi := level.data.zone_index(player.b.x)
-	if zi != zone_idx and boss_state == 0:
-		banner(level.data.zones[zi][1])
 	if combo_t > 0.0:
 		combo_t -= sdt
 		if combo_t <= 0.0:
 			combo = 0
 	if player.dead and player.dead_t > 1.6:
-		state = "dead"
 		deaths += 1
 		combo_break()
+		if run != null:
+			director.on_death()
+		else:
+			state = "dead"
+
+# l'oggetto della discesa piu' vicino che si puo' usare
+func _update_focus() -> void:
+	focus_interact = null
+	if player.dead:
+		return
+	var bd := 1.0e9
+	for it in interactables:
+		if it.can_use() and it.in_reach(player):
+			var d := absf(it.position.x - player.b.x)
+			if d < bd:
+				bd = d
+				focus_interact = it
 
 # epitaffi: vicino a una lapide compare il suo testo; quando ci si allontana sfuma
 func _tick_lore(dt: float) -> void:
@@ -676,28 +747,33 @@ func update_camera(dt: float, snap: bool) -> void:
 	var target := Vector2(p.b.x + p.face * lead, p.b.y - p.b.h * 0.5 - 86.0)
 	var zf := cam.zoom.x
 	var hv := View.size * 0.5 / zf
-	var minx := hv.x
-	var maxx := Cfg.WORLD_W - hv.x
-	var miny := hv.y
-	var maxy := Cfg.WORLD_H - hv.y
+	var ww := level.world_w
+	var wh := level.world_h
 	if snap:
 		cam_pos = target
 	else:
 		cam_pos.x += (target.x - cam_pos.x) * (1.0 - exp(-5.0 * dt))
 		var ky := 7.0 if target.y > cam_pos.y else 4.0
 		cam_pos.y += (target.y - cam_pos.y) * (1.0 - exp(-ky * dt))
-	cam_pos.x = clampf(cam_pos.x, minx, maxx)
-	cam_pos.y = clampf(cam_pos.y, miny, maxy)
+	# se il livello e' piu' piccolo del campo visivo (arene, schermi larghissimi) lo si centra
+	cam_pos.x = clampf(cam_pos.x, hv.x, ww - hv.x) if ww > hv.x * 2.0 else ww * 0.5
+	cam_pos.y = clampf(cam_pos.y, hv.y, wh - hv.y) if wh > hv.y * 2.0 else wh * 0.5
 	cam.position = cam_pos
 
 func _update_ambient(dt: float) -> void:
-	var z := level.data.zone_index(player.b.x)
+	var z := level.data.theme_at(player.b.x, player.b.y - 60.0)
 	if z != zone_idx:
 		zone_idx = z
-		ambient_target = AMBIENT[z]
+		ambient_target = AMBIENT[z] * (director.ambient_mul() if run != null else Color.WHITE)
+		# cartiglio con il nome della zona appena entrati (come nella versione web); dopo l'inizio del boss non serve
+		if state == "play" and boss_state == 0 and run == null:
+			banner(level.data.zones[z][1], 2.6, level.data.zones[z][3])
 	ambient = ambient.lerp(ambient_target, 1.0 - exp(-1.5 * dt))
 	# luce lunare solo all'aperto, nebbia diversa per zona
 	var moon_k := 1.0 - U.smooth(58.0 * 64.0, 66.0 * 64.0, player.b.x)
+	if level.data.rogue:
+		outdoor_k = U.damp(outdoor_k, 1.0 if level.data.outdoor_at(player.b.x, player.b.y - 60.0) else 0.0, 2.0, dt)
+		moon_k = outdoor_k
 	moon.energy = 0.6 * moon_k
 	backdrop.gloom = 1.0 - moon_k
 	var fz: Dictionary = FOG_ZONES[z]
@@ -767,6 +843,7 @@ func _on_view() -> void:
 	if post_rect != null:
 		post_rect.size = View.size
 		post_mat.set_shader_parameter("aspect", View.size.x / View.size.y)
+		post_mat.set_shader_parameter("view_px", View.size)
 	backdrop.set_view(View.size)
 	hud.size = View.size
 	screens.size = View.size
@@ -795,6 +872,8 @@ func _process(_dt: float) -> void:
 	post_mat.set_shader_parameter("lowhp", hp_low)
 	post_mat.set_shader_parameter("rain", rain_k)
 	post_mat.set_shader_parameter("rain_slant", rain_slant)
+	post_mat.set_shader_parameter("cam_world", cam_pos + cam.offset)
+	post_mat.set_shader_parameter("view_world", View.size / cam.zoom.x)
 	post_mat.set_shader_parameter("pulse", 0.5 + 0.5 * sin(time * 7.0) if hp_low > 0.0 else 0.0)
 	post_mat.set_shader_parameter("flash", Color(fx.flash_c.r, fx.flash_c.g, fx.flash_c.b, clampf(fx.flash_a, 0.0, 1.0)))
 	real_t += _dt

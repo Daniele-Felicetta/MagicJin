@@ -11,6 +11,7 @@ var sel := 0
 var row_h := 62.0
 var width := 760.0
 var wide := false                   # impostazioni: etichetta a sinistra, valore a destra
+var foot := ""                      # barra dei tasti in fondo (vuota: quella solita)
 var back_cb := Callable()
 var _mouse_last := Vector2(-1.0, -1.0)
 var _hold := 0.0
@@ -33,6 +34,10 @@ func add_sld(text: String, lo: float, hi: float, step: float, get_cb: Callable, 
 
 func add_gap() -> void:
 	items.append({"k": "gap"})
+
+# potenziamento del Santuario: nome, gradini presi e prezzo (disegnati da SantuarioPage)
+func add_buy(text: String, id: String, cb: Callable, hint: String = "") -> void:
+	items.append({"k": "buy", "t": text, "id": id, "cb": cb, "h": hint})
 
 func reset(first: int = 0) -> void:
 	sel = first
@@ -129,6 +134,8 @@ func _activate(i: int) -> void:
 			(it["cb"] as Callable).call()
 		"tog", "opt":
 			_change(i, 1)
+		"buy":
+			(it["cb"] as Callable).call()
 
 func go_back() -> void:
 	if back_cb.is_valid():

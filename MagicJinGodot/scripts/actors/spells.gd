@@ -24,6 +24,11 @@ static func cast_arcane(g: Game, w: Witch, d: Vector2, power: float) -> void:
 	var p := Proj.new()
 	p.setup(g, "arcane", true, h, d * sp, r, 4 + roundi(power * 8.0), 0.9, {"power": power, "pierce": pierce})
 	g.add_proj(p)
+	if g.run != null and g.run.has("prisma"):          # reliquia: due raggi laterali piu' sottili
+		for side in [-0.24, 0.24]:
+			var q := Proj.new()
+			q.setup(g, "arcane", true, h, d.rotated(side) * sp, r * 0.7, 2 + roundi(power * 5.0), 0.8, {"power": power * 0.6, "pierce": 1})
+			g.add_proj(q)
 	Fx.I.burst(h, 8 + roundi(power * 14.0), {"ang": d.angle(), "spread": 1.2, "speed": [120.0, 560.0], "life": [0.15, 0.4], "size": [6.0, 14.0 + power * 12.0], "colors": [Color.WHITE, Color(0.85, 0.7, 1.0), Color(0.55, 0.3, 1.0)]})
 	Fx.I.pulse(h, 220.0 + power * 160.0, 0.2, Color(0.63, 0.35, 1.0), 1.5, true)
 	if big:
@@ -37,6 +42,8 @@ static func cast_soul(g: Game, w: Witch, d: Vector2) -> void:
 	var offs := [-1.0, -0.3, 0.45]
 	if g.has_boon("wisps"):
 		offs = [-1.25, -0.7, -0.15, 0.4, 0.95]
+	if g.run != null and g.run.has("gemello"):
+		offs = offs + [-1.6, 1.45]
 	for i in offs.size():
 		var p := Proj.new()
 		p.setup(g, "soul", true, h, Vector2.from_angle(d.angle() + float(offs[i])) * 420.0, 15.0, 2, 2.8)

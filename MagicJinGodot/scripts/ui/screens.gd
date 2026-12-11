@@ -1,6 +1,7 @@
 class_name Screens
 extends Control
-# Schermate a tutto campo: titolo, pausa, impostazioni, comandi, morte, vittoria. Le voci sono dei Menu (tastiera, mouse, gamepad).
+# Schermate a tutto campo: titolo, pausa, impostazioni, comandi, Santuario, morte, vittoria, fine della discesa.
+# Le voci sono dei Menu (tastiera, mouse, gamepad).
 
 const BONE := Color(0.88, 0.83, 0.72)
 
@@ -10,6 +11,9 @@ var enter_t := 0.0
 var prev := ""
 var pages: Dictionary = {}
 var stack: Array = []           # pagine aperte: l'ultima e' quella visibile
+var after_title := ""           # pagina da aprire appena si torna al titolo (il Santuario dopo una discesa)
+var toast_text := ""
+var toast_t := 0.0
 var _page_done := false
 
 func _ready() -> void:
@@ -41,16 +45,29 @@ func confirm(text: String, yes: Callable) -> void:
 	m.back_cb = func(): back()
 	open("confirm")
 
+func open_after_title(page: String) -> void:
+	after_title = page
+
+func toast(text: String) -> void:
+	toast_text = text
+	toast_t = 2.2
+
+# il riepilogo di fine discesa accetta i tasti solo dopo un attimo (si potrebbe stare ancora premendo)
+func summary_ready() -> bool:
+	return g.state == "runover" and prev == "runover" and t - enter_t > 1.4
+
 func _top(page: String, m: Menu) -> float:
 	match page:
 		"title":
-			return size.y * 0.585
-		"pause":
+			return size.y * 0.5
+		"pause", "pause_run":
 			return size.y * 0.41
 		"confirm":
 			return size.y * 0.5
 		"controls":
 			return size.y - 120.0 - m.total_h()
+		"santuario":
+			return maxf(size.y * 0.5 - m.total_h() * 0.5 + 40.0, 270.0)
 	return maxf(size.y * 0.5 - m.total_h() * 0.5 + 46.0, 200.0)
 
 # posiziona le voci della pagina (serve anche prima del primo _process: Godot puo' disegnare prima)
@@ -63,14 +80,20 @@ func _process(dt: float) -> void:
 	if g == null:
 		return
 	t += dt
+	toast_t = maxf(0.0, toast_t - dt)
 	var changed := g.state != prev
 	if changed:
 		prev = g.state
 		enter_t = t
-		var root := "title" if g.state == "title" else "pause"
+		toast_t = 0.0
+		var root := "title" if g.state == "title" else ("pause_run" if g.run != null else "pause")
 		stack = [root]
 		(pages[root] as Menu).reset(int(g.args.get("sel", "0")) if not g.args.has("page") else 0)
-		if g.args.has("page") and not _page_done and g.state != "play":   # solo per le prove: --page=settings|controls apre subito quella pagina
+		if root == "title" and after_title != "":
+			stack.append(after_title)
+			after_title = ""
+			(pages[stack.back()] as Menu).reset()
+		elif g.args.has("page") and not _page_done and g.state != "play":   # solo per le prove: --page=settings|santuario apre subito quella pagina
 			_page_done = true
 			stack.append(String(g.args["page"]))
 			(pages[stack.back()] as Menu).reset(int(g.args.get("sel", "0")))
@@ -94,6 +117,8 @@ func _draw() -> void:
 			_dead()
 		"win":
 			_win()
+		"runover":
+			RunSummary.draw(self, clampf((t - enter_t) / 1.2, 0.0, 1.0))
 
 # ---------- elementi comuni ----------
 func _veil(a: float) -> void:
@@ -125,7 +150,7 @@ func _prompt(y: float, s: String) -> void:
 	var a := 0.55 + 0.45 * sin(t * 3.2)
 	_ctext(UiFont.bold(), y, s, 42, Color(0.95, 0.9, 0.8, a))
 
-# pagina secondaria (impostazioni, comandi, conferma) sopra titolo o pausa
+# pagina secondaria (impostazioni, comandi, Santuario, conferma) sopra titolo o pausa
 func _page(page: String) -> void:
 	var m := _arrange(page)
 	var a := minf((t - enter_t) / 0.35, 1.0)
@@ -133,7 +158,12 @@ func _page(page: String) -> void:
 	_vignette(Color(0.0, 0.0, 0.03), 0.6)
 	var top: float = _top(page, m)
 	match page:
-		"settings":
+		"santuario":
+			SantuarioPage.header(self, top)
+			MenuDraw.panel(self, Rect2((size.x - m.width) * 0.5 - 44.0, top - 24.0, m.width + 88.0, m.total_h() + 44.0))
+			if toast_t > 0.0:
+				_ctext(UiFont.bold(), top + m.total_h() + 110.0, toast_text, 30, Color(0.95, 0.86, 0.62, minf(toast_t, 1.0)), 6)
+		"settings", "stile":
 			_ctext(UiFont.title(), top - 96.0, m.title, 100, Color(0.9, 0.85, 1.0), 12)
 			MenuDraw.panel(self, Rect2((size.x - m.width) * 0.5 - 44.0, top - 28.0, m.width + 88.0, m.total_h() + 56.0))
 		"controls":
@@ -154,29 +184,43 @@ func _title() -> void:
 	_veil(0.42 * a)
 	_vignette(Color(0.0, 0.0, 0.02), 0.85 * a)
 	var fl := 0.94 + 0.06 * sin(t * 9.0) * sin(t * 2.3)
-	_glow_text(UiFont.title(), size.y * 0.33, "MagicJin", 240, Color(0.9, 0.84, 1.0), Color(0.6, 0.35, 1.0), a * fl)
-	HudArt.flourish(self, Vector2(size.x * 0.5, size.y * 0.375), 330.0 * a, Color(0.7, 0.55, 0.92, 0.9 * a))
-	_ctext(UiFont.text(), size.y * 0.43, "la strega spettrale", 58, Color(0.76, 0.68, 0.9, a), 8)
-	MenuDraw.items(self, _arrange("title"), size, t, a)
+	_glow_text(UiFont.title(), size.y * 0.27, "MagicJin", 230, Color(0.9, 0.84, 1.0), Color(0.6, 0.35, 1.0), a * fl)
+	HudArt.flourish(self, Vector2(size.x * 0.5, size.y * 0.348), 330.0 * a, Color(0.7, 0.55, 0.92, 0.9 * a))
+	_ctext(UiFont.text(), size.y * 0.415, "la strega spettrale", 54, Color(0.76, 0.68, 0.9, a), 8)
+	var tm_menu := _arrange("title")
+	MenuDraw.items(self, tm_menu, size, t, a)
+	var hint := String(tm_menu.items[tm_menu.sel].get("h", "")) if tm_menu.sel < tm_menu.items.size() else ""
+	if hint != "":
+		_ctext(UiFont.text(), tm_menu.end_y() + 40.0, hint, 26, Color(0.8, 0.74, 0.94, 0.92 * a), 5)
+	if Meta.runs > 0 or Meta.cenere > 0:
+		var d := "La discesa   cenere %d   ·   discese %d   ·   vittorie %d" % [Meta.cenere, Meta.runs, Meta.wins]
+		if Meta.best_score > 0:
+			d += "   ·   record %06d" % Meta.best_score
+		_ctext(UiFont.text(), size.y - 100.0, d, 24, Color(0.78, 0.72, 0.9, 0.9 * a), 5)
 	if Settings.best_score > 0:
 		var tm := int(Settings.best_time)
-		var rec := "Record   %06d punti   ·   reliquie %d" % [Settings.best_score, Settings.best_relics]
+		var rec := "Avventura   record %06d punti   ·   reliquie %d" % [Settings.best_score, Settings.best_relics]
 		if Settings.best_time > 0.0:
 			rec += "   ·   %02d:%02d" % [tm / 60, tm % 60]
-		_ctext(UiFont.text(), size.y - 70.0, rec, 26, Color(0.74, 0.68, 0.6, 0.9 * a), 5)
-	_ctext(UiFont.text(), size.y - 34.0, "↑ ↓ scegli     INVIO conferma     F11 schermo intero", 22, Color(0.6, 0.56, 0.72, 0.8 * a), 5)
+		_ctext(UiFont.text(), size.y - 68.0, rec, 24, Color(0.74, 0.68, 0.6, 0.9 * a), 5)
+	_ctext(UiFont.text(), size.y - 30.0, "↑ ↓ scegli     INVIO conferma     F11 schermo intero", 21, Color(0.6, 0.56, 0.72, 0.8 * a), 5)
 
 func _paused() -> void:
-	if stack.back() != "pause":
+	var root: String = stack[0]
+	if stack.back() != root:
 		_page(stack.back())
 		return
 	_veil(0.62)
 	_vignette(Color(0.0, 0.0, 0.03), 0.7)
 	_ctext(UiFont.title(), size.y * 0.27, "Pausa", 170, Color(0.9, 0.85, 1.0), 12)
 	HudArt.flourish(self, Vector2(size.x * 0.5, size.y * 0.315), 260.0, Color(0.7, 0.55, 0.92, 0.9))
-	var pm := _arrange("pause")
+	if g.run != null:
+		_ctext(UiFont.text(), size.y * 0.362, "%s      seme %d" % [g.run.label(), g.run.seed_v], 28, Color(0.8, 0.74, 0.92), 5)
+	var pm := _arrange(root)
 	MenuDraw.items(self, pm, size, t)
 	MenuDraw.footer(self, pm, size)
+	if g.run != null:
+		RunInventory.draw(self)
 
 func _dead() -> void:
 	var a := clampf((t - enter_t) / 1.3, 0.0, 1.0)

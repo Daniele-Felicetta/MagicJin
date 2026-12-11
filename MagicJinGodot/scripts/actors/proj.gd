@@ -37,9 +37,9 @@ func setup(game: Game, k: String, from_player: bool, pos: Vector2, v: Vector2, r
 	power = o.get("power", 0.0)
 	shootable = o.get("shootable", false)
 	z_index = Cfg.Z_PROJ
-	if kind == "bullet":
+	if kind == "bullet" or kind == "tear":
 		material = U.add_mat()
-	elif kind != "arrow":
+	elif kind != "arrow" and kind != "stone" and kind != "shard" and kind != "drop":
 		material = U.add_mat()
 		light = PointLight2D.new()
 		light.texture = U.light_tex()
@@ -54,6 +54,10 @@ func setup(game: Game, k: String, from_player: bool, pos: Vector2, v: Vector2, r
 				light.color = Color(0.68, 0.36, 1.0)
 				light.energy = 1.4 + power
 				light.texture_scale = 3.0 + power * 2.5
+			"orb":
+				light.color = Color(0.55, 0.65, 1.0)
+				light.energy = 1.2
+				light.texture_scale = 2.6
 			_:
 				light.color = Color(0.3, 1.0, 0.55)
 				light.energy = 1.1
@@ -71,6 +75,8 @@ func tick(dt: float) -> void:
 		return
 	if kind == "skull":
 		_steer(dt)
+	elif kind == "orb":
+		BossProj.steer(self, dt)
 	var n := maxi(1, ceili(vel.length() * dt / 16.0))
 	for i in n:
 		if dead:
@@ -222,6 +228,8 @@ func _explode() -> void:
 	for q in g.projs:
 		if not q.owner_p and q.shootable and not q.dead and q.position.distance_to(position) < R:
 			q.shot()
+	if owner_p:
+		RunFx.brace(g, position)
 
 func _trail(dt: float) -> void:
 	if kind == "arrow" or kind == "bullet":
@@ -302,3 +310,5 @@ func _draw() -> void:
 			draw_colored_polygon(PackedVector2Array([Vector2(-34, 0), Vector2(-26, -6), Vector2(-22, 0)]), Color(0.7, 0.68, 0.6))
 			draw_colored_polygon(PackedVector2Array([Vector2(-34, 0), Vector2(-26, 6), Vector2(-22, 0)]), Color(0.7, 0.68, 0.6))
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		_:
+			BossProj.draw(self)

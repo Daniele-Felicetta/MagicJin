@@ -37,7 +37,10 @@ func tick(dt: float) -> void:
 	if offer_t > 0.0:
 		offer_t -= dt
 		if offer_t <= 0.0 and not p.dead:
-			g.offer_boons()
+			if g.state == "play":
+				g.offer_boons()
+			else:
+				offer_t = 0.15             # c'e' gia' un'altra scelta aperta
 	if on:
 		if randf() < dt * 14.0:
 			Fx.I.add_l.spawn(position + Vector2(randf_range(-16, 16), -118), Vector2(randf_range(-30, 30), randf_range(-140, -50)), randf_range(0.6, 1.2), randf_range(6.0, 12.0), 2.0, Color(1.2, 0.8, 2.0, 0.9), Color(0.5, 0.3, 1.0, 0.0), 0.0, 0.0, 0, false)
@@ -51,8 +54,11 @@ func activate() -> void:
 	on = true
 	g.respawn_pos = position
 	var p := g.player
-	p.hp = p.max_hp
-	p.mana = Cfg.MAX_MANA
+	if g.run == null:
+		p.hp = p.max_hp
+	else:
+		p.heal(2)                      # nella discesa l'altare cura solo in parte
+	p.mana = p.max_mana
 	Sfx.play("check")
 	g.banner("Altare risvegliato", 2.4)
 	offer_t = 1.1

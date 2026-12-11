@@ -20,18 +20,26 @@ static func step(w: Witch, dt: float) -> void:
 	var holding := inp and Input.is_action_pressed("jump")
 	var jp := inp and Input.is_action_just_pressed("jump")
 	var down := inp and Input.is_action_pressed("down")
+	if w.slamming:                              # Schianto abissale: si cade a piombo, senza altri comandi
+		Powers.tick_slam(w, dt)
+		return
 	if jp:
 		w.jump_buf = Cfg.JUMP_BUFFER
 	elif w.dash_t <= 0.0:
 		w.jump_buf -= dt
 	if b.on_ground:
 		w.coyote = Cfg.COYOTE
-		w.air_jumps = 1
+		w.air_jumps = Powers.extra_jumps(g)
 		w.air_dashes = 2 if g.has_boon("gale") else 1
 	else:
 		w.coyote -= dt
+	var dash_want := inp and (Input.is_action_just_pressed("dash") or w.dash_buf > 0.0)
+	if dash_want and down and not b.on_ground and w.kb_t <= 0.0 and Powers.has(g, "schianto"):
+		w.dash_buf = 0.0
+		Powers.start_slam(w)
+		return
 	# ---------- Passo d'ombra ----------
-	if inp and Input.is_action_just_pressed("dash") and w.dash_cd <= 0.0 and w.dash_t <= 0.0 and w.kb_t <= 0.0 and (b.on_ground or w.air_dashes > 0):
+	if dash_want and w.dash_cd <= 0.0 and w.dash_t <= 0.0 and w.kb_t <= 0.0 and (b.on_ground or w.air_dashes > 0):
 		_start_dash(w, dir)
 	if w.dash_t > 0.0:
 		_dash_tick(w, dt)
@@ -56,7 +64,7 @@ static func step(w: Witch, dt: float) -> void:
 				acc *= 0.3
 		else:
 			acc = Cfg.GROUND_FRIC if b.on_ground else Cfg.AIR_ACCEL * 0.4
-		b.vx = U.approach(b.vx, dir * Cfg.RUN_SPEED * (0.55 if w.charging else 1.0), acc * dt)
+		b.vx = U.approach(b.vx, dir * Cfg.RUN_SPEED * w.speed_mul() * (0.55 if w.charging else 1.0), acc * dt)
 		if dir != 0.0 and w.wall_lock <= 0.0:
 			w.face = int(dir)
 		if turning and b.on_ground and absf(b.vx) > 200.0 and w.skid_t <= 0.0:
@@ -113,6 +121,9 @@ static func step(w: Witch, dt: float) -> void:
 	if w.wall_slide:
 		b.vy = minf(b.vy, Cfg.WALL_SLIDE)
 		_slide_fx(w, dt)
+	elif holding and not down and not b.on_ground and b.vy > 230.0 and Powers.can_glide(g):
+		b.vy = 230.0
+		_glide_fx(w, dt)
 	# ---------- movimento e atterraggio ----------
 	var was_ground := b.on_ground
 	var pvy := b.vy
@@ -139,13 +150,23 @@ static func _wall_jump(w: Witch) -> void:
 	w.wall_lock = 0.17
 	w.wall_coyote = 0.0
 	w.jump_buf = 0.0
-	w.air_jumps = 1
+	w.air_jumps = Powers.extra_jumps(w.g)
 	w.jumping = true
 	w.squash = -0.18
 	Sfx.play("walljump")
 	var p := Vector2(b.x + float(side) * 18.0, b.y - 60.0)
 	Fx.I.burst(p, 10, {"ang": PI if side > 0 else 0.0, "spread": 1.4, "speed": [100.0, 360.0], "life": [0.2, 0.45], "size": [6.0, 14.0], "colors": [Color(0.85, 0.7, 1.0), Color(0.55, 0.3, 1.0), Color.WHITE]})
 	Fx.I.pulse(p, 130.0, 0.18, Color(0.63, 0.35, 1.0), 0.9, true)
+
+# planata: piume di cenere che restano indietro
+static func _glide_fx(w: Witch, dt: float) -> void:
+	w.glide_acc -= dt
+	if w.glide_acc > 0.0:
+		return
+	w.glide_acc = 0.03
+	var b := w.b
+	for side in [-1.0, 1.0]:
+		Fx.I.add_l.spawn(Vector2(b.x + side * randf_range(16.0, 40.0), b.y - randf_range(50.0, 80.0)), Vector2(side * randf_range(10.0, 60.0), randf_range(-90.0, -30.0)), randf_range(0.35, 0.7), randf_range(5.0, 11.0), 1.5, Color(1.2, 1.0, 2.2, 0.75), Color(0.5, 0.35, 1.0, 0.0), 0.0, 0.0, 0, false)
 
 static func _slide_fx(w: Witch, dt: float) -> void:
 	var b := w.b
@@ -163,6 +184,7 @@ static func _start_dash(w: Witch, dir: float) -> void:
 	w.dash_dir = d
 	w.face = int(d)
 	w.dash_t = Cfg.DASH_TIME
+	w.dash_buf = 0.0
 	w.dash_cd = Cfg.DASH_CD * (0.6 if w.g.has_boon("gale") else 1.0)
 	w.dash_inv = Cfg.DASH_TIME + 0.07
 	if w.g.has_boon("echo"):                    # dono: lo scatto lascia un'eco che esplode
@@ -172,9 +194,11 @@ static func _start_dash(w: Witch, dir: float) -> void:
 	w.jumping = false
 	if not b.on_ground:
 		w.air_dashes -= 1
-	b.vx = d * Cfg.DASH_SPEED
+	b.vx = d * Cfg.DASH_SPEED * w.speed_mul()
 	b.vy = 0.0
 	w.trail_t = 0.0
+	w.flame_acc = 0.0
+	RunFx.bell(w.g, w)
 	Sfx.play("dash")
 	Fx.I.burst(Vector2(b.x, b.y - 50.0), 14, {"ang": PI if d > 0.0 else 0.0, "spread": 0.9, "speed": [200.0, 620.0], "life": [0.15, 0.35], "size": [6.0, 16.0], "colors": [Color(0.85, 0.7, 1.0), Color(0.55, 0.3, 1.0), Color.WHITE]})
 	Fx.I.pulse(Vector2(b.x, b.y - 50.0), 170.0, 0.2, Color(0.63, 0.35, 1.0), 1.0, true)
@@ -182,8 +206,13 @@ static func _start_dash(w: Witch, dir: float) -> void:
 static func _dash_tick(w: Witch, dt: float) -> void:
 	var b := w.b
 	w.dash_t -= dt
-	b.vx = w.dash_dir * Cfg.DASH_SPEED
+	b.vx = w.dash_dir * Cfg.DASH_SPEED * w.speed_mul()
 	b.vy = 0.0
+	if Powers.has(w.g, "scia"):
+		w.flame_acc -= dt
+		if w.flame_acc <= 0.0:
+			w.flame_acc = 0.045
+			Powers.dash_flame(w)
 	w.trail_t -= dt
 	if w.trail_t <= 0.0:
 		w.trail_t = 0.022

@@ -99,7 +99,7 @@ func tick(dt: float) -> void:
 		b.vx = U.approach(b.vx, 0.0, 2000.0 * dt)
 	g.level.move_body(b, dt)
 	position = Vector2(b.x, b.y)
-	if b.y > Cfg.WORLD_H + 200.0:
+	if b.y > g.level.world_h + 200.0:
 		dead = true
 	if absf(b.vx) > 30.0 and b.on_ground:             # ogni passo fa tremare il pavimento
 		step_t -= dt

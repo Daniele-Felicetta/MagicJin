@@ -1,12 +1,17 @@
 class_name Portal
 extends Node2D
-# Portale dell'uscita: si apre quando il Re delle Ossa è sconfitto.
+# Portale dell'uscita: si apre quando il Re delle Ossa è sconfitto (nella discesa, in fondo a ogni livello).
 
 var g: Game
 var active := false
 var grow := 0.0
 var t := 0.0
 var light: PointLight2D
+
+# portale gia' spalancato (uscita dei livelli del dungeon)
+func open_now() -> void:
+	active = true
+	grow = 1.0
 
 func setup(game: Game, feet: Vector2) -> void:
 	g = game
@@ -35,7 +40,7 @@ func tick(dt: float) -> void:
 		Fx.I.add_l.spawn(position + Vector2(cos(a) * r * 0.6, -110.0 + sin(a) * r), Vector2(-cos(a) * 120.0, -sin(a) * 160.0), 0.5, 8.0, 2.0, c, Color(c.r, c.g, c.b, 0.0), 0.0, 0.0, 0, false)
 	var p := g.player
 	if grow > 0.7 and not p.dead and Rect2(position.x - 40.0, position.y - 176.0, 80.0, 176.0).intersects(p.rect()):
-		g.win()
+		g.portal_entered()
 	Redraw.req(self)
 
 func _draw() -> void:

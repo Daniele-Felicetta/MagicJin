@@ -24,6 +24,8 @@ static func draw(v: SkelView) -> void:
 	BoneArt.foot(v, v.Lc(v.foot_b), f * v.s, fl)
 	if v.kind == "shield" or v.kind == "warrior" or v.kind == "king":
 		_back_weapon(v, fl)
+	if v.kind == "digger":
+		DiggerArt.back(v, fl)
 	# colonna, gabbia e bacino
 	BoneArt.ribcage(v, v.Lc(v.chest + Vector2(0, -2)), v.Lc(v.pelvis + Vector2(0, -6)), f, fl)
 	BoneArt.pelvis(v, v.Lc(v.pelvis), f * v.s, fl)
@@ -46,6 +48,8 @@ static func draw(v: SkelView) -> void:
 		_crown(v, sk, f)
 	elif v.kind == "rifle":
 		SkelRifleArt.hat(v, sk, fl)
+	elif v.kind == "digger":
+		DiggerArt.hat(v, sk, fl)
 	# braccio anteriore e arma
 	_b(v, v.sh_f, v.elb_f, 4.4, fl)
 	_b(v, v.elb_f, v.hand_f, 3.8, fl)
@@ -53,6 +57,8 @@ static func draw(v: SkelView) -> void:
 	BoneArt.rag(v, v.rags[2], o, 10.0 * v.s, v.rag_col.lightened(0.05))
 	if v.kind == "king":
 		_pauldron(v, fl)
+	elif v.kind == "digger":
+		DiggerArt.front(v, fl)
 
 static func _blade(v: SkelView, base: Vector2, dir: Vector2, length: float, width: float, fl: float, rusty: bool = true) -> void:
 	var n := dir.orthogonal()
@@ -82,6 +88,10 @@ static func _front_weapon(v: SkelView, fl: float) -> void:
 			_bow(v, h, d, fl)
 		"rifle":
 			SkelRifleArt.musket(v, fl)
+		"bomber":
+			BomberArt.keg(v, fl)
+		"digger":
+			DiggerArt.shovel(v, h, d, fl)
 		_:
 			_shield(v, h, fl)
 

@@ -1,26 +1,20 @@
 class_name Boss
-extends Enemy
-# Il Re delle Ossa: schianto con onde d'urto, teschi guidati, evocazione, carica. Seconda fase sotto metà vita.
+extends BossBase
+# Il Re delle Ossa: schianto con onde d'urto, teschi guidati, evocazione, carica. Seconda fase sotto metà vita;
+# in fondo alla discesa una terza fase (punte dal pavimento e pioggia di teschi, vedi KingRage).
 
-var pattern := 0
 var phase2 := false
 var last_atk := ""
-var atk_cd := 1.4
 var clip_mat: ShaderMaterial
+var rage: KingRage
 
 func setup(game: Game, feet: Vector2) -> void:
 	kind = "king"
-	init_enemy(game, feet, 104.0, 216.0)
-	hp = roundi(150.0 * Settings.enemy_hp_mul())
-	max_hp = hp
-	score_v = 5000
-	kb_mul = 0.1
-	stun_mul = 0.15
-	burn_mul = 0.5
-	loot_mana = 0.0
-	loot_hp = 0.0
-	face = -1
+	boss_init(game, feet, 104.0, 216.0, 150.0 if game.run == null else 200.0)
+	title = "RE DELLE OSSA"
 	chase_speed = 224.0
+	if g.run != null:
+		rage = KingRage.new(self)
 	rise = 1.6
 	rise_max = 1.6
 	go("walk", 0.0)
@@ -75,24 +69,25 @@ func tick(dt: float) -> void:
 	var p := g.player
 	var dx := p.b.x - b.x
 	var adx := absf(dx)
-	if not phase2 and hp < max_hp / 2:
+	if enter_phase(2, 0.5, "Il Re si infuria!"):
 		phase2 = true
 		go("roar", 1.1)
-		Sfx.play("roar")
-		Fx.I.shake(28.0, 0.9)
-		Fx.I.flash(Color(1.0, 0.23, 0.23), 0.4)
-		g.banner("Il Re si infuria!", 2.2)
+	if rage != null and enter_phase(3, 0.25, "La corona si spezza!"):
+		go("roar", 1.4)
+		rage.start()
 	state_t -= dt
 	atk_cd -= dt
 	if g.args.has("noai"):
 		b.vx = 0.0
 	else:
 		_think(dt, p, dx, adx)
+		if rage != null:
+			rage.tick(dt)
 	b.vy = minf(b.vy + 3920.0 * dt, 1680.0)
 	g.level.move_body(b, dt)
 	position = Vector2(b.x, b.y)
-	if not p.dead and state != "stunned" and b.rect().intersects(p.rect()):
-		p.hurt(2 if state == "charge" else 1, b.x)
+	if state != "stunned":
+		contact(2 if state == "charge" else 1)
 	view.tick_view(dt)
 
 func _think(dt: float, p: Witch, dx: float, adx: float) -> void:
@@ -158,20 +153,13 @@ func _rest(what: String) -> void:
 	atk_cd = randf_range(0.3, 0.8) if phase2 else randf_range(0.8, 1.4)
 	go("recover", 0.8 if what == "slam" else 0.55)
 
-func _summoned_alive() -> int:
-	var c := 0
-	for e in g.enemies:
-		if e.summoned and not e.dead:
-			c += 1
-	return c
-
 func _next_attack(adx: float) -> void:
 	var cycle: Array = ["slam", "charge", "skulls", "slam", "summon", "charge"] if phase2 else ["slam", "skulls", "slam", "summon"]
 	var a: String = cycle[pattern % cycle.size()]
 	pattern += 1
 	if adx < 152.0:
 		a = "slam"
-	if a == "summon" and _summoned_alive() >= 3:
+	if a == "summon" and summoned_alive() >= 3:
 		a = "skulls"
 	match a:
 		"slam":
@@ -215,34 +203,10 @@ func _skulls() -> void:
 	Fx.I.pulse(Vector2(sx, sy), 240.0, 0.3, Color(0.24, 0.86, 0.5), 1.2)
 
 func _summon() -> void:
-	var n := mini(2, 4 - _summoned_alive())
+	var n := mini(2, 4 - summoned_alive())
 	for i in n:
-		var tx := clampi(roundi((b.x + (1.0 if i == 1 else -1.0) * randf_range(240.0, 480.0)) / 64.0), 182, 210)
+		var x := clamp_x(b.x + (1.0 if i == 1 else -1.0) * randf_range(240.0, 480.0), 40.0)
 		var kd := "shield" if phase2 and i == 1 else "warrior"
-		var e := g.spawn_enemy(kd, tx, g.level.data.surface_hb(tx), false)
-		e.rise = 0.9
-		e.rise_max = 0.9
-		e.summoned = true
-		e.loot_mana = 0.3
-		e.loot_hp = 0.1
-		Fx.I.pulse(Vector2(tx * 64 + 32, e.b.y), 240.0, 0.6, Color(0.24, 0.86, 0.5), 1.0)
+		summon(kd, Vector2(floorf(x / 64.0) * 64.0 + 32.0, floor_y()))
 	Sfx.play("summon")
 	Fx.I.shake(8.0, 0.3)
-
-func die(o: Dictionary = {}) -> void:
-	dead = true
-	g.kills += 1
-	g.score += score_v
-	g.slow_t = 1.6
-	Fx.I.freeze(0.25)
-	Fx.I.shake(36.0, 1.5)
-	Fx.I.flash(Color.WHITE, 0.9)
-	Sfx.play("die")
-	Sfx.play("roar")
-	var m := mid()
-	g.debris.skeleton_burst(m, 0.0, true)
-	Fx.I.burst(m, 90, {"speed": [160.0, 1040.0], "life": [0.6, 1.8], "size": [8.0, 26.0], "colors": [Color(0.49, 1.0, 0.6), Color(0.85, 1.0, 0.9), Color(0.72, 0.42, 1.0), Color.WHITE], "drag": 1.2, "grav": -80.0})
-	Fx.I.pulse(m, 900.0, 1.4, Color(0.47, 1.0, 0.67), 2.4, true)
-	g.drop(m + Vector2(-96, 0), true, true)
-	g.drop(m + Vector2(96, 0), true, true)
-	fire_light.energy = 0.0

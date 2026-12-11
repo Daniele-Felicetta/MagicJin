@@ -37,3 +37,7 @@ func _draw() -> void:
 		draw_texture_rect(tex, Rect2(h.x - 12, h.y - 12, 24, 24), false, Color(0.7, 0.3, 1.6, 0.7))
 	elif v.kind == "rifle":
 		SkelRifleArt.glow(v, self)
+	elif v.kind == "bomber":
+		BomberArt.glow(v, self)
+	elif v.kind == "digger":
+		DiggerArt.glow(v, self)

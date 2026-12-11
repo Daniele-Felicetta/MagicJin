@@ -58,7 +58,9 @@ static func items(ci: CanvasItem, m: Menu, view: Vector2, t: float, a: float = 1
 		var k: String = it["k"]
 		var vcol := (GOLD if on else Color(0.8, 0.74, 0.62))
 		vcol.a = a
-		if k == "tog" or k == "opt":
+		if k == "buy":
+			SantuarioPage.draw_row(ci, it, r, base, on, t, a)
+		elif k == "tog" or k == "opt":
 			var vt := m.value_text(i)
 			var xr := r.end.x - 52.0
 			HudArt.text(ci, fnt, Vector2(xr, base), vt, size, vcol, 2, 0.0, 6)
@@ -89,7 +91,8 @@ static func footer(ci: CanvasItem, m: Menu, view: Vector2, a: float = 1.0) -> vo
 		var h := String(m.items[m.sel].get("h", ""))
 		if h != "":
 			HudArt.text(ci, UiFont.text(), Vector2(view.x * 0.5, m.end_y() + (66.0 if m.wide else 46.0)), h, 26, Color(0.78, 0.72, 0.9, 0.9 * a), 1, -1.0, 5)
-	HudArt.text(ci, UiFont.text(), Vector2(view.x * 0.5, view.y - 36.0), "↑ ↓ scegli     ← → cambia     INVIO conferma     ESC indietro", 24, Color(0.62, 0.58, 0.74, 0.85 * a), 1, -1.0, 5)
+	var keys := m.foot if m.foot != "" else "↑ ↓ scegli     ← → cambia     INVIO conferma     ESC indietro"
+	HudArt.text(ci, UiFont.text(), Vector2(view.x * 0.5, view.y - 36.0), keys, 24, Color(0.62, 0.58, 0.74, 0.85 * a), 1, -1.0, 5)
 
 # pagina informativa: righe ["h", "titolo"] oppure ["k", "tasti", "azione"]; ritorna la y finale
 static func lines(ci: CanvasItem, m: Menu, view: Vector2, y0: float, a: float = 1.0) -> float:
@@ -97,12 +100,12 @@ static func lines(ci: CanvasItem, m: Menu, view: Vector2, y0: float, a: float = 
 	var mid := view.x * 0.5
 	for ln in m.lines:
 		if ln[0] == "h":
-			y += 18.0
-			HudArt.text(ci, UiFont.bold(), Vector2(mid, y), String(ln[1]), 34, Color(GOLD.r, GOLD.g, GOLD.b, a), 1, -1.0, 6)
-			HudArt.flourish(ci, Vector2(mid, y + 14.0), 150.0, Color(0.7, 0.55, 0.92, 0.6 * a))
-			y += 48.0
-		else:
-			HudArt.text(ci, UiFont.bold(), Vector2(mid - 28.0, y), String(ln[1]), 29, Color(0.98, 0.9, 0.7, a), 2, 0.0, 5)
-			HudArt.text(ci, UiFont.text(), Vector2(mid + 28.0, y), String(ln[2]), 29, Color(0.84, 0.8, 0.94, a), 0, -1.0, 5)
+			y += 6.0
+			HudArt.text(ci, UiFont.bold(), Vector2(mid, y), String(ln[1]), 29, Color(GOLD.r, GOLD.g, GOLD.b, a), 1, -1.0, 6)
+			HudArt.flourish(ci, Vector2(mid, y + 11.0), 150.0, Color(0.7, 0.55, 0.92, 0.6 * a))
 			y += 40.0
+		else:
+			HudArt.text(ci, UiFont.bold(), Vector2(mid - 28.0, y), String(ln[1]), 26, Color(0.98, 0.9, 0.7, a), 2, 0.0, 5)
+			HudArt.text(ci, UiFont.text(), Vector2(mid + 28.0, y), String(ln[2]), 26, Color(0.84, 0.8, 0.94, a), 0, -1.0, 5)
+			y += 34.0
 	return y

@@ -1,11 +1,12 @@
 class_name TerrainView
 extends Node2D
-# Disegno del terreno e del muro di fondo (shader) + occlusori di luce.
+# Disegno del terreno e del muro di fondo (shader) + occlusori di luce. Il mondo e' spezzato in riquadri: ognuno riceve
+# solo le luci che lo toccano (Godot ne accetta poche per oggetto) e quelli fuori schermo non si disegnano.
+
+const CHUNK := Vector2i(24, 16)      # tile per riquadro
 
 var data: LevelData
 var occ_tex: ImageTexture
-var back_rect: ColorRect
-var terrain_rect: ColorRect
 var occluders: Array = []
 var cull_mode := OccluderPolygon2D.CULL_COUNTER_CLOCKWISE   # la roccia non fa ombra su se stessa
 var secret_occ: Array = []      # un occlusore per muro incrinato (si toglie quando il muro salta)
@@ -20,10 +21,10 @@ func _mat(path: String) -> ShaderMaterial:
 	m.set_shader_parameter("tile", float(Cfg.TILE))
 	return m
 
-func _rect(z: int, mat: ShaderMaterial) -> ColorRect:
+func _rect(z: int, mat: ShaderMaterial, tiles: Rect2i) -> ColorRect:
 	var r := ColorRect.new()
-	r.position = Vector2.ZERO
-	r.size = Vector2(Cfg.WORLD_W, Cfg.WORLD_H)
+	r.position = Vector2(tiles.position * Cfg.TILE)
+	r.size = Vector2(tiles.size * Cfg.TILE)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	r.material = mat
 	r.z_index = z
@@ -36,13 +37,25 @@ func setup(d: LevelData) -> void:
 			for y in range(d.h - int(e[3]), d.h - int(e[2])):
 				_skip[y * d.w + x] = true
 	occ_tex = TerrainTex.build(d)
-	back_rect = _rect(Cfg.Z_BACKWALL, _mat("res://shaders/backwall.gdshader"))
-	back_rect.name = "BackWall"
-	add_child(back_rect)
-	terrain_rect = _rect(Cfg.Z_TERRAIN, _mat("res://shaders/terrain.gdshader"))
-	terrain_rect.name = "Terrain"
-	add_child(terrain_rect)
+	var back_m := _mat("res://shaders/backwall.gdshader")
+	var terr_m := _mat("res://shaders/terrain.gdshader")
+	for cy in range(0, d.h, CHUNK.y):
+		for cx in range(0, d.w, CHUNK.x):
+			var tiles := Rect2i(cx, cy, mini(CHUNK.x, d.w - cx), mini(CHUNK.y, d.h - cy))
+			if _any(tiles.grow(1), true):
+				add_child(_rect(Cfg.Z_BACKWALL, back_m, tiles))
+			if _any(tiles.grow(1), false):
+				add_child(_rect(Cfg.Z_TERRAIN, terr_m, tiles))
 	_build_occluders()
+
+# nel riquadro c'e' qualcosa da disegnare? (inner = muro di fondo, altrimenti roccia)
+func _any(r: Rect2i, inner: bool) -> bool:
+	for y in range(maxi(r.position.y, 0), mini(r.end.y, data.h)):
+		for x in range(maxi(r.position.x, 0), mini(r.end.x, data.w)):
+			var i := y * data.w + x
+			if (inner and data.inner[i] != 0) or (not inner and data.t[i] == LevelData.T_SOLID):
+				return true
+	return false
 
 func _solid(i: int) -> bool:
 	return data.t[i] == LevelData.T_SOLID and not _skip.has(i)
@@ -80,21 +93,19 @@ func _rects() -> Array:
 				x += 1
 	return out
 
+func _occluder(r: Rect2) -> LightOccluder2D:
+	var op := OccluderPolygon2D.new()
+	op.polygon = PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	op.cull_mode = cull_mode
+	var occ := LightOccluder2D.new()
+	occ.occluder = op
+	add_child(occ)
+	return occ
+
 func _build_occluders() -> void:
 	for r in _rects():
 		var rr: Rect2i = r
-		var T := float(Cfg.TILE)
-		var x0 := rr.position.x * T
-		var y0 := rr.position.y * T
-		var x1 := (rr.position.x + rr.size.x) * T
-		var y1 := (rr.position.y + rr.size.y) * T
-		var op := OccluderPolygon2D.new()
-		op.polygon = PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
-		op.cull_mode = cull_mode
-		var occ := LightOccluder2D.new()
-		occ.occluder = op
-		add_child(occ)
-		occluders.append(occ)
+		occluders.append(_occluder(Rect2(Vector2(rr.position * Cfg.TILE), Vector2(rr.size * Cfg.TILE))))
 	for i in data.secret_walls.size():
 		secret_occ.append(_secret_occluder(i))
 
@@ -105,13 +116,7 @@ func _secret_occluder(i: int) -> LightOccluder2D:
 	var x1 := float(int(e[1]) + 1) * T
 	var y0 := float(data.h - int(e[3])) * T
 	var y1 := float(data.h - int(e[2])) * T
-	var op := OccluderPolygon2D.new()
-	op.polygon = PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
-	op.cull_mode = cull_mode
-	var occ := LightOccluder2D.new()
-	occ.occluder = op
-	add_child(occ)
-	return occ
+	return _occluder(Rect2(x0, y0, x1 - x0, y1 - y0))
 
 # il muro incrinato i salta (open = true) o torna intero (nuova partita)
 func set_secret_open(i: int, open: bool) -> void:

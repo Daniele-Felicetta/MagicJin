@@ -45,7 +45,9 @@ static func setup() -> void:
 	_key("back", [KEY_ESCAPE, KEY_BACKSPACE, KEY_P])
 	_btn("soul", JOY_BUTTON_Y)
 	_btn("dash", JOY_BUTTON_RIGHT_SHOULDER)
-	_btn("dash", JOY_BUTTON_LEFT_SHOULDER)
+	_key("arcano", [KEY_Q])                        # discesa: arcano a ricarica
+	_btn("arcano", JOY_BUTTON_LEFT_SHOULDER)
+	_key("use", [KEY_F])                           # discesa: forzieri, bancarelle, grimori, fontane
 	_axis("dash", JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	_btn("accept", JOY_BUTTON_A)
 	_btn("back", JOY_BUTTON_B)
@@ -70,6 +72,7 @@ static func setup() -> void:
 	_mouse("fire_m", MOUSE_BUTTON_LEFT)
 	_mouse("arcane_m", MOUSE_BUTTON_RIGHT)
 	_mouse("soul_m", MOUSE_BUTTON_MIDDLE)
+	_mouse("arcano", MOUSE_BUTTON_XBUTTON1)
 
 static func held(a: String) -> bool:
 	return Input.is_action_pressed(a)

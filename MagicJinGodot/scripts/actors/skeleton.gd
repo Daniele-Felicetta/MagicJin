@@ -7,6 +7,7 @@ const SK := {
 	"archer": {"hp": 5, "patrol": 72.0, "chase": 160.0, "sight": 860.0, "score": 150, "mana": 0.7, "hp_drop": 0.18},
 	"shield": {"hp": 14, "patrol": 88.0, "chase": 168.0, "sight": 600.0, "score": 250, "mana": 0.9, "hp_drop": 0.3},
 	"rifle": {"hp": 6, "patrol": 70.0, "chase": 150.0, "sight": 900.0, "score": 220, "mana": 0.8, "hp_drop": 0.22},
+	"bomber": {"hp": 5, "patrol": 110.0, "chase": 290.0, "sight": 640.0, "score": 180, "mana": 0.55, "hp_drop": 0.15},
 }
 
 var patrol_speed := 120.0
@@ -130,7 +131,7 @@ func tick(dt: float) -> void:
 		b.vx = U.approach(b.vx, 0.0, 2000.0 * dt)
 	g.level.move_body(b, dt)
 	position = Vector2(b.x, b.y)
-	if b.y > Cfg.WORLD_H + 200.0:
+	if b.y > g.level.world_h + 200.0:
 		dead = true
 	view.tick_view(dt)
 

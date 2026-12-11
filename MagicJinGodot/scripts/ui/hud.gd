@@ -31,7 +31,10 @@ func _process(dt: float) -> void:
 		boss_disp = 1.0
 	if g.state == "play" and hint_t > 0.0:
 		hint_t -= dt
-	Redraw.lazy(self)
+	if g.focus_interact != null and g.state == "play":
+		queue_redraw()                  # il cartellino segue la camera: va ridisegnato a ogni immagine
+	else:
+		Redraw.lazy(self)
 
 func _draw() -> void:
 	var _p := Prof.t0()
@@ -39,18 +42,32 @@ func _draw() -> void:
 	Prof.add("Hud", _p)
 
 func _draw_impl() -> void:
-	if g == null or g.state == "title":
+	if g == null or g.state == "title" or g.state == "runover":
 		return
+	var rogue := g.run != null
 	_hearts()
+	if rogue and g.state == "paused":
+		return                          # nella pausa della discesa parlano i pannelli ai lati
 	_mana()
 	_boons()
+	if rogue:
+		RogueHud.relics(self)
 	_spells()
-	_score()
+	if rogue:
+		if g.state != "boon":               # davanti alle carte, in basso a destra ci sono i tasti per scegliere
+			RogueHud.arcano(self)
+		RogueHud.panel_right(self)
+	else:
+		_score()
 	_boss()
 	_banner()
 	_lore()
 	_note()
-	_hint()
+	if rogue:
+		RogueHud.prompt(self)
+		RogueHud.hints(self)
+	else:
+		_hint()
 
 func _hearts() -> void:
 	var p := g.player
@@ -69,7 +86,7 @@ func _hearts() -> void:
 				HudArt.heart_empty(self, c, 25.0)
 
 func _mana() -> void:
-	var f := mana_disp / Cfg.MAX_MANA
+	var f := mana_disp / g.player.max_mana
 	HudArt.vial(self, Rect2(64.0, 118.0, 330.0, 22.0), f, t, Color(0.3, 0.08, 0.7), Color(0.78, 0.5, 1.0))
 	HudArt.text(self, UiFont.text(), Vector2(64.0, 176.0), "ANIMA", 22, Color(0.72, 0.62, 0.9), 0, -1.0, 4)
 	HudArt.text(self, UiFont.text(), Vector2(394.0, 176.0), "%d" % roundi(g.player.mana), 22, Color(0.72, 0.62, 0.9), 2, 0.0, 4)
@@ -120,14 +137,19 @@ func _score() -> void:
 	HudArt.text(self, f, Vector2(x, 180.0), "reliquie  %d / %d" % [g.relics, g.relics_total], 26, rc, 2, 0.0, 5)
 	var gx := x - f.get_string_size("reliquie  %d / %d" % [g.relics, g.relics_total], 0, -1.0, 26).x - 26.0
 	draw_colored_polygon(PackedVector2Array([Vector2(gx, 160.0), Vector2(gx + 9.0, 171.0), Vector2(gx, 182.0), Vector2(gx - 9.0, 171.0)]), Color(0.5, 1.0, 0.8, 0.9))
-	if g.combo >= 2:
-		var k := clampf(g.combo_t / 3.4, 0.0, 1.0)
-		var m := g.combo_mult()
-		var pulse := 1.0 + 0.06 * sin(t * 12.0) * float(m)
-		HudArt.text(self, UiFont.title(), Vector2(x, 252.0), "x%d" % m, int(64.0 * pulse), Color(1.0, 0.82, 0.4), 2, 0.0, 8)
-		HudArt.text(self, f, Vector2(x, 288.0), "serie di %d" % g.combo, 24, Color(0.9, 0.78, 0.55), 2, 0.0, 5)
-		draw_rect(Rect2(x - 150.0, 300.0, 150.0, 6.0), Color(0, 0, 0, 0.55))
-		draw_rect(Rect2(x - 150.0 * k, 300.0, 150.0 * k, 6.0), Color(1.0, 0.78, 0.35, 0.9))
+	combo_panel(x, 252.0)
+
+# moltiplicatore e durata della serie, allineati a destra in x
+func combo_panel(x: float, y: float) -> void:
+	if g.combo < 2:
+		return
+	var k := clampf(g.combo_t / 3.4, 0.0, 1.0)
+	var m := g.combo_mult()
+	var pulse := 1.0 + 0.06 * sin(t * 12.0) * float(m)
+	HudArt.text(self, UiFont.title(), Vector2(x, y), "x%d" % m, int(64.0 * pulse), Color(1.0, 0.82, 0.4), 2, 0.0, 8)
+	HudArt.text(self, UiFont.text(), Vector2(x, y + 36.0), "serie di %d" % g.combo, 24, Color(0.9, 0.78, 0.55), 2, 0.0, 5)
+	draw_rect(Rect2(x - 150.0, y + 48.0, 150.0, 6.0), Color(0, 0, 0, 0.55))
+	draw_rect(Rect2(x - 150.0 * k, y + 48.0, 150.0 * k, 6.0), Color(1.0, 0.78, 0.35, 0.9))
 
 # il nemico grande che ha la barra della vita in basso: il re, oppure il Custode del Mausoleo
 func _big():
@@ -142,16 +164,19 @@ func _boss() -> void:
 	if bg == null:
 		return
 	var cx := size.x * 0.5
-	var bw := minf(980.0, size.x - 1240.0)       # in 16:9 lascia libere le icone degli incantesimi a sinistra
+	var bw := minf(980.0, size.x - 1360.0)       # in 16:9 lascia libere le icone degli incantesimi a sinistra
 	var r := Rect2(cx - bw * 0.5, size.y - 64.0, bw, 22.0)
 	var frac := clampf(float(bg.hp) / float(bg.max_hp), 0.0, 1.0)
-	var rage: bool = bg == g.boss and g.boss.phase2
+	var big: BossBase = bg as BossBase                      # null per il Custode del Mausoleo
+	var rage := big != null and big.phase >= 2
 	draw_rect(Rect2(r.position - Vector2(6, 6), r.size + Vector2(12, 12)), HudArt.BRONZE)
 	draw_rect(Rect2(r.position - Vector2(6, 6), r.size + Vector2(12, 12)), HudArt.BRONZE_HI, false, 1.5)
 	draw_rect(r, Color(0.04, 0.01, 0.02))
 	draw_rect(Rect2(r.position, Vector2(r.size.x * clampf(boss_disp, 0.0, 1.0), r.size.y)), Color(0.85, 0.75, 0.55, 0.6))
-	var c0 := Color(0.5, 0.04, 0.08) if not rage else Color(0.6, 0.06, 0.3)
-	var c1 := Color(1.0, 0.2, 0.2) if not rage else Color(1.0, 0.25, 0.6)
+	var c1 := big.bar_col if big != null else Color(1.0, 0.2, 0.2)
+	if rage:
+		c1 = c1.lerp(Color(1.0, 0.22, 0.6), 0.55)
+	var c0 := c1.darkened(0.52)
 	var w := r.size.x * frac
 	draw_primitive(PackedVector2Array([r.position, r.position + Vector2(w, 0), r.position + Vector2(w, r.size.y), r.position + Vector2(0, r.size.y)]),
 		PackedColorArray([c0, c1, c1.darkened(0.3), c0.darkened(0.3)]), HudArt._uv4)
@@ -159,9 +184,11 @@ func _boss() -> void:
 		var x := r.position.x + r.size.x * float(i) / 10.0
 		draw_line(Vector2(x, r.position.y), Vector2(x, r.end.y), Color(0, 0, 0, 0.45), 2.0)
 	draw_rect(Rect2(r.position.x, r.position.y, r.size.x, 7.0), Color(1, 1, 1, 0.1))
-	HudArt.text(self, UiFont.bold(), Vector2(cx, r.position.y - 10.0), "RE DELLE OSSA" if bg == g.boss else "CUSTODE DEL MAUSOLEO", 30, Color(0.95, 0.85, 0.7), 1, -1.0, 6)
-	for s in [-1.0, 1.0]:
-		BoneArt.skull(self, Vector2(cx + s * (bw * 0.5 + 70.0), r.position.y + 11.0), s, 0.0, 0.0)
+	var title: String = big.title if big != null else "CUSTODE DEL MAUSOLEO"
+	HudArt.text(self, UiFont.bold(), Vector2(cx, r.position.y - 12.0), title, 30, Color(0.95, 0.85, 0.7), 1, -1.0, 6)
+	var half := UiFont.bold().get_string_size(title, 0, -1.0, 30).x * 0.5 + 40.0
+	for s in [-1.0, 1.0]:                        # i teschi ai lati del nome: ai lati della barra coprirebbero i sigilli
+		BoneArt.skull(self, Vector2(cx + s * half, r.position.y - 24.0), s, 0.0, 0.0)
 
 func _banner() -> void:
 	if g.banner_t <= 0.0 or g.banner_text == "":
@@ -171,6 +198,8 @@ func _banner() -> void:
 	var cx := size.x * 0.5
 	HudArt.text(self, UiFont.title(), Vector2(cx, 300.0), g.banner_text, 92, Color(0.92, 0.86, 0.98, a), 1, -1.0, 10)
 	HudArt.flourish(self, Vector2(cx, 334.0), 260.0 * minf(el / 0.8 + 0.3, 1.0), Color(0.7, 0.55, 0.9, a * 0.8))
+	if g.banner_sub != "":
+		HudArt.text(self, UiFont.text(), Vector2(cx, 392.0), g.banner_sub, 36, Color(0.8, 0.74, 0.92, a * 0.92), 1, -1.0, 6)
 
 # epitaffi: il testo compare vicino alle lapidi
 func _lore() -> void:

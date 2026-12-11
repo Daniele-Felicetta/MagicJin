@@ -1,9 +1,10 @@
 class_name Pickup
 extends Node2D
-# Raccolta: anima viola (mana) e cuore pulsante (vita).
+# Raccolta: anima viola (mana), cuore pulsante (vita), reliquia e, nella discesa, monete d'ossa.
 
 var g: Game
 var kind := "mana"
+var value := 1             # ossa: quante
 var vel := Vector2.ZERO
 var t := randf() * 6.0
 var age := 0.0
@@ -18,17 +19,18 @@ func setup(game: Game, k: String, pos: Vector2, still: bool) -> void:
 	if not still:
 		vel = Vector2(randf_range(-200, 200), randf_range(-480, -200))
 	z_index = Cfg.Z_PROP
-	light = PointLight2D.new()
-	light.texture = U.light_tex()
-	light.height = 110.0
-	light.texture_scale = 1.7
-	light.energy = 0.85
-	light.color = Color(1.0, 0.25, 0.38) if kind == "hp" else Color(0.65, 0.45, 1.0)
-	if kind == "relic":
-		light.color = Color(0.5, 1.0, 0.8)
-		light.texture_scale = 2.6
-		light.energy = 1.1
-	add_child(light)
+	if kind != "ossa":                     # le monete sono tante: solo bagliore, niente luci
+		light = PointLight2D.new()
+		light.texture = U.light_tex()
+		light.height = 110.0
+		light.texture_scale = 1.7
+		light.energy = 0.85
+		light.color = Color(1.0, 0.25, 0.38) if kind == "hp" else Color(0.65, 0.45, 1.0)
+		if kind == "relic":
+			light.color = Color(0.5, 1.0, 0.8)
+			light.texture_scale = 2.6
+			light.energy = 1.1
+		add_child(light)
 	glow = Node2D.new()
 	glow.material = U.add_mat()
 	glow.z_index = 1
@@ -48,24 +50,39 @@ func tick(dt: float) -> void:
 			if dist < 60.0:
 				_collect()
 				return
+		elif kind == "ossa":
+			if age > 0.45 and dist < 380.0:
+				position += d / dist * ((380.0 - dist) * 3.2 + 260.0) * dt
+			elif age < 6.0 and not g.level.solid_px(position.x, position.y + 14.0):
+				position.y += 140.0 * dt                    # ricadono piano verso terra
+			if age > 0.3 and dist < 44.0:
+				_collect()
+				return
 		else:
-			var need := p.hp < p.max_hp if kind == "hp" else p.mana < Cfg.MAX_MANA - 0.5
+			var need := p.hp < p.max_hp if kind == "hp" else p.mana < p.max_mana - 0.5
 			if need and age > 0.35 and dist < 240.0:
 				var s := (240.0 - dist) * 4.0 + 160.0
 				position += d / dist * s * dt
 			if need and dist < 40.0:
 				_collect()
 				return
-	if randf() < dt * (10.0 if kind == "relic" else 6.0):
+	if kind != "ossa" and randf() < dt * (10.0 if kind == "relic" else 6.0):
 		var c := Color(1.6, 0.4, 0.6, 0.8) if kind == "hp" else (Color(0.6, 2.0, 1.5, 0.9) if kind == "relic" else Color(1.2, 0.8, 2.0, 0.8))
 		Fx.I.add_l.spawn(position + Vector2(randf_range(-12, 12), randf_range(-12, 12)), Vector2(0, randf_range(-56, -16)), 0.6, 5.0, 1.5, c, Color(c.r, c.g, c.b, 0.0), 0.0, 0.0, 0, false)
-	light.energy = 0.75 + 0.15 * sin(t * 5.0)
+	if light != null:
+		light.energy = 0.75 + 0.15 * sin(t * 5.0)
 	Redraw.req(self)
 	Redraw.req(glow)
 
 func _collect() -> void:
 	dead = true
 	var p := g.player
+	if kind == "ossa":
+		if g.run != null:
+			g.run.add_ossa(value)
+		Sfx.play("pick", 0.35, 1.7)
+		Fx.I.burst(position, 4, {"speed": [60.0, 200.0], "life": [0.15, 0.35], "size": [4.0, 8.0], "colors": [Color(1.0, 0.92, 0.65), Color(0.95, 0.8, 0.45)]})
+		return
 	g.score += 10
 	if kind == "relic":
 		g.relics += 1
@@ -119,6 +136,16 @@ func _draw() -> void:
 	if kind == "relic":
 		_draw_relic()
 		return
+	if kind == "ossa":                     # moneta d'osso che gira
+		var w := 9.0 * (0.3 + 0.7 * absf(sin(t * 4.0)))
+		draw_set_transform(Vector2(0.0, sin(t * 3.0) * 3.0), 0.0, Vector2(w / 9.0, 1.0))
+		draw_circle(Vector2.ZERO, 9.0, Color(0.55, 0.46, 0.3))
+		draw_circle(Vector2.ZERO, 7.0, Color(0.95, 0.88, 0.66))
+		draw_circle(Vector2(-2.4, -1.0), 1.8, Color(0.3, 0.22, 0.12))
+		draw_circle(Vector2(2.4, -1.0), 1.8, Color(0.3, 0.22, 0.12))
+		draw_line(Vector2(-3.0, 3.5), Vector2(3.0, 3.5), Color(0.3, 0.22, 0.12), 1.4)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		return
 	if kind != "hp":
 		return
 	var beat := pow(maxf(0.0, sin(t * 7.0)), 3.0)
@@ -149,6 +176,9 @@ func _draw_glow() -> void:
 			var a := t * 0.8 + float(i) * PI * 0.5
 			var d := Vector2.from_angle(a) * 46.0 * pr
 			glow.draw_line(rb - d, rb + d, Color(0.7, 2.2, 1.8, 0.55), 2.0)
+	elif kind == "ossa":
+		var gy := sin(t * 3.0) * 3.0
+		glow.draw_texture_rect(tex, Rect2(-22.0, gy - 22.0, 44.0, 44.0), false, Color(1.0, 0.8, 0.35, 0.5))
 	elif kind == "hp":
 		var beat := pow(maxf(0.0, sin(t * 7.0)), 3.0)
 		var r := 40.0 + beat * 14.0

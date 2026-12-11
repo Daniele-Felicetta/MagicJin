@@ -105,7 +105,7 @@ func tick(dt: float) -> void:
 		b.vx = U.approach(b.vx, 0.0, 2000.0 * dt)
 	g.level.move_body(b, dt)
 	position = Vector2(b.x, b.y)
-	if b.y > Cfg.WORLD_H + 200.0:
+	if b.y > g.level.world_h + 200.0:
 		_warp()
 	if randf() < dt * 9.0:
 		Fx.I.add_l.spawn(Vector2(b.x + randf_range(-16, 16), b.y - randf_range(20, b.h)), Vector2(randf_range(-20, 20), randf_range(-90, -30)), randf_range(0.4, 0.8), randf_range(4.0, 8.0), 2.0, Color(0.5, 1.6, 1.2, 0.8), Color(0.2, 0.9, 0.7, 0.0), 0.0, 0.0, 0, false)

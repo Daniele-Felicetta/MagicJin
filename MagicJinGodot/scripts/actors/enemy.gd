@@ -35,6 +35,10 @@ var aim_ang := 0.0
 var view: SkelView
 var fire_light: PointLight2D
 var kind := "warrior"
+var time_mul := 1.0            # elite frenetici: tutto accelerato
+var freeze_t := 0.0            # congelato (arcano Gelo)
+var elite := ""                # affisso d'elite (discesa)
+var elite_fx: Elite
 
 func mid() -> Vector2:
 	return b.center()
@@ -75,6 +79,8 @@ func init_enemy(game: Game, feet: Vector2, w: float, h: float) -> void:
 func hurt(dmg: int, o: Dictionary = {}) -> String:
 	if dead or rise > 0.0:
 		return "ignored"
+	if g.run != null and not o.has("dot"):
+		dmg = RunFx.damage(g, self, dmg, o)
 	hp -= dmg
 	flash = 0.1
 	bar_t = 2.2
@@ -124,20 +130,28 @@ func die(o: Dictionary = {}) -> void:
 	dead = true
 	g.kills += 1
 	g.add_kill(score_v)
-	Sfx.play("rattle")
-	Fx.I.shake(6.0, 0.12)
 	var m := mid()
-	var push := U.sgn(m.x - float(o.get("from_x", m.x))) * 160.0
-	g.debris.skeleton_burst(m, push, kind == "king")
+	death_fx(o, m)
 	if bones and not summoned and kind != "king":
 		g.add_remains(Vector2(b.x, b.y))
-	Fx.I.burst(m, 12, {"speed": [60.0, 340.0], "life": [0.4, 0.9], "size": [8.0, 18.0], "colors": [Color(0.49, 1.0, 0.6), Color(0.72, 0.42, 1.0)], "grav": -160.0, "drag": 1.2})
-	Fx.I.burst(m + Vector2(0.0, 14.0), 7, {"speed": [30.0, 170.0], "life": [0.5, 1.0], "size": [14.0, 30.0], "colors": [Color(0.62, 0.58, 0.52, 0.3)], "add": false, "grav": -15.0, "drag": 2.2, "end": 2.2})     # polvere d'ossa
-	Fx.I.add_l.spawn(m, Vector2(randf_range(-20.0, 20.0), randf_range(-70.0, -40.0)), 1.4, 26.0, 8.0, Color(0.5, 1.4, 0.8, 0.5), Color(0.4, 0.8, 1.2, 0.0), 0.6, -30.0, 0, false)      # l'anima sale piano
-	Fx.I.pulse(m, 220.0, 0.4, Color(0.4, 1.0, 0.6), 0.9)
 	g.drop(m, randf() < loot_mana, randf() < loot_hp)
 	if g.has_boon("thirst"):
 		g.player.add_mana(12.0)
 	if was_burning and g.has_boon("pyre"):
 		Boons.pyre(g, m)
 	fire_light.energy = 0.0
+	if elite_fx != null:
+		elite_fx.on_death()
+	if g.run != null:
+		g.director.on_kill(self)
+
+# la morte che si vede: ossa che volano e anima che sale (chi non e' uno scheletro la cambia)
+func death_fx(o: Dictionary, m: Vector2) -> void:
+	Sfx.play("rattle")
+	Fx.I.shake(6.0, 0.12)
+	var push := U.sgn(m.x - float(o.get("from_x", m.x))) * 160.0
+	g.debris.skeleton_burst(m, push, kind == "king")
+	Fx.I.burst(m, 12, {"speed": [60.0, 340.0], "life": [0.4, 0.9], "size": [8.0, 18.0], "colors": [Color(0.49, 1.0, 0.6), Color(0.72, 0.42, 1.0)], "grav": -160.0, "drag": 1.2})
+	Fx.I.burst(m + Vector2(0.0, 14.0), 7, {"speed": [30.0, 170.0], "life": [0.5, 1.0], "size": [14.0, 30.0], "colors": [Color(0.62, 0.58, 0.52, 0.3)], "add": false, "grav": -15.0, "drag": 2.2, "end": 2.2})     # polvere d'ossa
+	Fx.I.add_l.spawn(m, Vector2(randf_range(-20.0, 20.0), randf_range(-70.0, -40.0)), 1.4, 26.0, 8.0, Color(0.5, 1.4, 0.8, 0.5), Color(0.4, 0.8, 1.2, 0.0), 0.6, -30.0, 0, false)      # l'anima sale piano
+	Fx.I.pulse(m, 220.0, 0.4, Color(0.4, 1.0, 0.6), 0.9)

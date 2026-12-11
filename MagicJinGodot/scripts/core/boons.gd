@@ -32,14 +32,14 @@ const COLOR := {
 	"shroud": Color(0.65, 0.5, 1.0), "pyre": Color(1.0, 0.6, 0.2), "wisps": Color(0.55, 1.0, 0.7), "kamikaze": Color(0.5, 1.0, 0.8),
 }
 
-# tre doni a caso tra quelli non ancora scelti
+# tre doni a caso tra quelli non ancora scelti (quattro con "La quarta via" del Santuario)
 static func offer(g: Game) -> Array:
 	var pool: Array = []
 	for id in ORDER:
 		if not g.has_boon(id):
 			pool.append(id)
 	pool.shuffle()
-	return pool.slice(0, 3)
+	return pool.slice(0, 4 if g.run != null and Meta.level("quartavia") > 0 else 3)
 
 static func apply(g: Game, id: String) -> void:
 	if g.has_boon(id):

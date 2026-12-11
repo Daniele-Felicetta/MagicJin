@@ -66,12 +66,22 @@ func die(_o: Dictionary = {}) -> void:
 	if g.has_boon("thirst"):
 		g.player.add_mana(12.0)
 	fire_light.energy = 0.0
+	if elite_fx != null:
+		elite_fx.on_death()
+	if g.run != null:
+		g.director.on_kill(self)
 
 func tick(dt: float) -> void:
 	t += dt
 	flash = maxf(0.0, flash - dt)
 	flash_shield = maxf(0.0, flash_shield - dt)
 	bar_t = maxf(0.0, bar_t - dt)
+	if rise > 0.0:                               # evocato: si condensa dalla nebbia
+		rise -= dt
+		gv.modulate.a = 1.0 - clampf(rise / rise_max, 0.0, 1.0)
+		gv.tick_view(dt)
+		return
+	gv.modulate.a = 1.0
 	if stun > 0.0:
 		stun -= dt
 		b.vx = U.approach(b.vx, 0.0, 1400.0 * dt)
@@ -81,7 +91,7 @@ func tick(dt: float) -> void:
 	b.x += b.vx * dt
 	b.y += b.vy * dt
 	position = Vector2(b.x, b.y)
-	if b.y > Cfg.WORLD_H + 200.0:
+	if b.y > g.level.world_h + 200.0:
 		dead = true
 	fire_light.energy = 0.7 + 0.15 * sin(t * 7.0) + (0.5 if state == "windup" else 0.0)
 	gv.tick_view(dt)

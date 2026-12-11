@@ -1,23 +1,46 @@
 class_name Level
 extends Node2D
-# Il livello: dati a tile, collisioni (AABB contro tile) e interrogazioni per l'IA.
+# Il livello: dati a tile, collisioni (AABB contro tile) e interrogazioni per l'IA. I dati cambiano a ogni piano della discesa.
 
 var data: LevelData
-var gate_closed := false
+var closed_gates: Array = []    # Rect2i (tile) delle cancellate chiuse
 var terrain_view: Node2D = null
 var secret_open: Array = []     # per ogni muro incrinato: gia' saltato?
 var secret_nodes: Array = []    # i disegni delle crepe (SecretWall), allineati ai muri
+var world_w := 0.0
+var world_h := 0.0
+var void_y := 0.0               # sotto questa quota si e' caduti fuori dal mondo
 
 const T := Cfg.TILE
 
 func _init() -> void:
-	data = LevelData.new()
-	secret_open.resize(data.secret_walls.size())
-	secret_open.fill(false)
+	_use(LevelData.new())
 
 func _ready() -> void:
+	_build_view()
+
+# cambia piano: nuovi dati e nuovo disegno del terreno
+func set_data(d: LevelData) -> void:
+	_use(d)
+	if terrain_view != null:
+		terrain_view.queue_free()
+		terrain_view = null
+	if is_inside_tree():
+		_build_view()
+
+func _use(d: LevelData) -> void:
+	data = d
+	closed_gates.clear()
+	secret_open.clear()
+	secret_open.resize(d.secret_walls.size())
+	secret_open.fill(false)
+	secret_nodes.clear()
+	world_w = float(d.w * T)
+	world_h = float(d.h * T)
+	void_y = world_h + 260.0
+
+func _build_view() -> void:
 	terrain_view = TerrainView.new()
-	terrain_view.name = "TerrainView"
 	add_child(terrain_view)
 	terrain_view.setup(data)
 
@@ -26,11 +49,11 @@ func tile_at(tx: int, ty: int) -> int:
 	return data.get_t(tx, ty)
 
 func solid_at(tx: int, ty: int) -> bool:
-	var v := data.get_t(tx, ty)
-	if v == LevelData.T_SOLID:
+	if data.get_t(tx, ty) == LevelData.T_SOLID:
 		return true
-	if gate_closed and tx >= data.gate["x0"] and tx <= data.gate["x1"] and ty >= data.gate["y0"] and ty <= data.gate["y1"]:
-		return true
+	for r in closed_gates:
+		if (r as Rect2i).has_point(Vector2i(tx, ty)):
+			return true
 	return false
 
 func ground_at(tx: int, ty: int) -> bool:
@@ -87,16 +110,26 @@ func floor_below(x: float, y: float, max_tiles: int = 30) -> float:
 			return float((ty + i) * T)
 	return -1.0
 
+# vero se il rettangolo in pixel non tocca tile solide
+func rect_free(r: Rect2) -> bool:
+	for ty in range(floori(r.position.y / T), floori((r.end.y - 0.01) / T) + 1):
+		for tx in range(floori(r.position.x / T), floori((r.end.x - 0.01) / T) + 1):
+			if solid_at(tx, ty):
+				return false
+	return true
+
 # centro (px) di un muro incrinato
 func secret_center(i: int) -> Vector2:
 	var e: Array = data.secret_walls[i]
 	return Vector2((float(e[0]) + float(e[1]) + 1.0) * 0.5 * T, (float(data.h) - (float(e[2]) + float(e[3])) * 0.5) * T)
 
-# fa saltare i muri incrinati entro un raggio da pos (un'esplosione); restituisce quanti ne ha aperti
-func open_secrets_near(pos: Vector2, radius: float) -> int:
+# fa saltare i muri incrinati entro un raggio da pos (un'esplosione); i pavimenti incrinati (tipo 1) cedono solo allo Schianto
+func open_secrets_near(pos: Vector2, radius: float, floors_too: bool = false) -> int:
 	var n := 0
 	for i in data.secret_walls.size():
-		if secret_open[i] or secret_center(i).distance_to(pos) > radius:
+		var e: Array = data.secret_walls[i]
+		var floor_kind := e.size() > 4 and int(e[4]) == 1
+		if secret_open[i] or (floor_kind and not floors_too) or secret_center(i).distance_to(pos) > radius:
 			continue
 		secret_open[i] = true
 		(terrain_view as TerrainView).set_secret_open(i, true)
@@ -111,10 +144,6 @@ func reset_secrets() -> void:
 		if secret_open[i]:
 			secret_open[i] = false
 			(terrain_view as TerrainView).set_secret_open(i, false)
-
-func gate_rect() -> Rect2:
-	var g := data.gate
-	return Rect2(g["x0"] * T, g["y0"] * T, (g["x1"] - g["x0"] + 1) * T, (g["y1"] - g["y0"] + 1) * T)
 
 # ---------- movimento con collisioni (assi separati) ----------
 func move_body(b: Body, dt: float) -> void:

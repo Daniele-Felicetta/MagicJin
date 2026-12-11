@@ -1,11 +1,13 @@
 class_name WorldBuilder
 extends RefCounted
-# Popola il mondo con nemici, oggetti, altari, portale e cancello a partire dai dati del livello.
+# Popola il mondo con nemici, oggetti, altari, portale e cancellate a partire dai dati del livello.
 
 static func populate(g: Game) -> void:
 	var d := g.level.data
 	for sp in d.spawns:
-		g.spawn_enemy(sp[0], sp[1], sp[2], sp[3])
+		var e := g.spawn_enemy(sp[0], sp[1], sp[2], sp[3])
+		if sp.size() > 4 and String(sp[4]) != "":
+			Elite.make(g, e, String(sp[4]))
 	for pk in d.pickups:
 		var pos := Vector2(pk[1] * 64 + 32, d.surface_y(pk[2]) - 44.0)
 		var p := Pickup.new()
@@ -45,13 +47,19 @@ static func populate(g: Game) -> void:
 		g.level.secret_nodes.append(sw)
 	g.portal = Portal.new()
 	g.world.add_child(g.portal)
-	g.portal.setup(g, Vector2(d.portal_tx * 64 + 32, d.surface_y(8)))
-	g.gate = Gate.new()
-	g.world.add_child(g.gate)
-	g.gate.setup(g)
+	g.portal.setup(g, d.portal_pos)
+	if d.portal_open:
+		g.portal.open_now()
+	for r in d.gates:
+		var gt := Gate.new()
+		g.world.add_child(gt)
+		gt.setup(g, r)
+		g.gates.append(gt)
+	g.gate = g.gates[0] if not g.gates.is_empty() else null
 	g.debris = Debris.new()
 	g.world.add_child(g.debris)
 	g.debris.level = g.level
+	RunObjects.populate(g)
 
 static func clear(g: Game) -> void:
 	for e in g.enemies:
@@ -65,6 +73,7 @@ static func clear(g: Game) -> void:
 	g.checkpoints.clear()
 	Minions.clear(g)
 	Traps.clear(g)
+	RunObjects.clear(g)
 	if g.familiar != null and is_instance_valid(g.familiar):
 		g.familiar.queue_free()
 	g.familiar = null
@@ -72,15 +81,17 @@ static func clear(g: Game) -> void:
 	for p in g.projs:
 		p.queue_free()
 	g.projs.clear()
-	for n in g.barrels + g.epitaphs + g.level.secret_nodes:
+	for n in g.barrels + g.epitaphs + g.level.secret_nodes + g.gates:
 		if n != null and is_instance_valid(n):
 			n.queue_free()
 	g.barrels.clear()
 	g.epitaphs.clear()
+	g.gates.clear()
 	g.level.secret_nodes.clear()
+	g.level.closed_gates.clear()
 	g.lore_text = ""
 	g.lore_a = 0.0
-	for n in [g.portal, g.gate, g.debris]:
+	for n in [g.portal, g.debris]:
 		if n != null:
 			n.queue_free()
 	g.portal = null
@@ -88,4 +99,3 @@ static func clear(g: Game) -> void:
 	g.debris = null
 	g.boss = null
 	g.boss_state = 0
-	g.level.gate_closed = false

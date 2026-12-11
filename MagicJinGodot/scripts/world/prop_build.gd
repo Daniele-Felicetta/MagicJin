@@ -110,7 +110,7 @@ func auto() -> void:
 				while x2 + 1 < d.w and d.get_t(x2 + 1, y) == v:
 					x2 += 1
 				if v == LevelData.T_PLAT:
-					add("plat", x * T, y * T, MID, {"n": x2 - x + 1, "zone": d.zone_index(x * T)})
+					add("plat", x * T, y * T, MID, {"n": x2 - x + 1, "zone": d.theme_at(x * T, y * T - 32.0)})
 				else:
 					add("spikes", x * T, (y + 1) * T, 3, {"n": x2 - x + 1})
 				x = x2 + 1
@@ -120,8 +120,11 @@ func auto() -> void:
 static func build(data: LevelData) -> Array:
 	var b := PropBuild.new(data)
 	b.auto()
-	PropZones.zone_a(b)
-	PropZones.zone_b(b)
-	PropZones2.zone_c(b)
-	PropZones2.zone_d(b)
+	if data.rogue:
+		RogueDecor.build(b)
+	else:
+		PropZones.zone_a(b)
+		PropZones.zone_b(b)
+		PropZones2.zone_c(b)
+		PropZones2.zone_d(b)
 	return b.out

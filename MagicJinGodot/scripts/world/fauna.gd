@@ -34,22 +34,23 @@ func reset() -> void:
 	crows.clear()
 	bats.clear()
 	flakes.clear()
-	var gy := d.surface_y(8)
-	for tx in [13, 16, 28, 37, 39, 53, 55]:
-		crows.append({"x": float(tx) * 64.0 + 32.0 + randf_range(-6.0, 6.0), "y": gy - 66.0, "st": "sit", "t": randf() * 10.0, "vx": 0.0, "vy": 0.0, "face": 1 if randf() < 0.5 else -1, "ph": randf() * 6.0})
+	for s in d.crow_spots:
+		var cs: Vector2 = s
+		crows.append({"x": cs.x + randf_range(-6.0, 6.0), "y": cs.y, "st": "sit", "t": randf() * 10.0, "vx": 0.0, "vy": 0.0, "face": 1 if randf() < 0.5 else -1, "ph": randf() * 6.0})
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	# pipistrelli: ogni soffitto ha i suoi (catacombe, ossario, sala del re)
-	for c in d.ceilings:
-		var count := 11 if int(c[0]) == 64 else (8 if int(c[0]) == 128 else 4)
-		var fl := d.surface_y(6 if int(c[0]) == 64 else 8)
-		for i in count:
-			var hx := rng.randf_range(float(int(c[0]) + 3), float(int(c[1]) - 2)) * 64.0
-			if hx > 107.0 * 64.0 and hx < 111.0 * 64.0:
+	# pipistrelli: ogni soffitto ha i suoi (catacombe, ossario, sala del re; nella discesa le sale con soffitto)
+	for rst in d.bat_roosts:
+		var x0 := int(rst["x0"])
+		var x1 := int(rst["x1"])
+		var avoid: Array = rst.get("avoid", [])
+		for i in int(rst["n"]):
+			var hx := rng.randf_range(float(x0 + 3), float(x1 - 2)) * 64.0
+			if avoid.size() == 2 and hx > float(avoid[0]) * 64.0 and hx < float(avoid[1]) * 64.0:
 				hx += 5.0 * 64.0                  # non sotto la nicchia della reliquia
-			var hy := d.surface_y(int(c[2])) + 6.0
+			var hy := float(rst["ceil"]) + 6.0
 			bats.append({"hx": hx, "hy": hy, "x": hx, "y": hy, "st": "hang", "t": rng.randf() * 10.0, "vx": 0.0, "vy": 0.0, "tx": hx, "ty": hy, "ph": rng.randf() * 6.0,
-				"zl": float(int(c[0])) * 64.0 + 40.0, "zr": float(int(c[1]) + 1) * 64.0 - 40.0, "floor": fl, "ceil": hy})
+				"zl": float(x0) * 64.0 + 40.0, "zr": float(x1 + 1) * 64.0 - 40.0, "floor": float(rst["floor"]), "ceil": hy})
 	for i in FLAKES:
 		flakes.append(_new_flake(true))
 	if g.args.has("trace"):
@@ -58,8 +59,8 @@ func reset() -> void:
 			xs.append(int(float(b["hx"]) / 64.0))
 		print("[fauna] pipistrelli (tile): ", xs)
 
-func _zone_flake(x: float) -> Dictionary:
-	var z := g.level.data.zone_index(x)
+func _zone_flake(x: float, y: float) -> Dictionary:
+	var z := g.level.data.theme_at(x, y)
 	match z:
 		0:
 			return {"col": Color(0.78, 0.84, 1.0, 0.33), "vy": randf_range(22.0, 52.0), "kind": 0, "sz": randf_range(1.6, 3.4)}
@@ -77,7 +78,7 @@ func _new_flake(anywhere: bool) -> Dictionary:
 	var r := _view_rect(120.0)
 	var x := r.position.x + randf() * r.size.x
 	var y := r.position.y + randf() * r.size.y
-	var f := _zone_flake(x)
+	var f := _zone_flake(x, y)
 	var vy: float = f["vy"]
 	if not anywhere:
 		y = r.position.y if vy >= 0.0 else r.end.y

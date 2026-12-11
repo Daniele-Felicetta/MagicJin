@@ -77,14 +77,17 @@ static func wisp_pos(e: Dictionary, t: float) -> Vector2:
 func tick(dt: float) -> void:
 	var t := g.time
 	var cx := g.cam_pos.x
+	var cy := g.cam_pos.y
 	var reach := 1500.0 / g.cam.zoom.x
+	var reach_y := 1150.0 / g.cam.zoom.x
 	for e in em:
 		var l: PointLight2D = e["light"]
 		if e.has("wisp"):
 			var wp := wisp_pos(e, t)
 			e["p"] = wp
 			l.position = wp
-		var near := absf((e["p"] as Vector2).x - cx) < reach and not g.args.has("nolights")
+		var ep: Vector2 = e["p"]
+		var near := absf(ep.x - cx) < reach and absf(ep.y - cy) < reach_y and not g.args.has("nolights")
 		if l.visible != near:
 			l.visible = near
 		if not near:
@@ -98,7 +101,7 @@ func tick(dt: float) -> void:
 		if e.get("souls", false) and Fx.I != null and randf() < dt * 4.0:
 			var pp: Vector2 = e["p"]
 			var half := float(e["w"]) * 0.5
-			Fx.I.burst(Vector2(pp.x + randf_range(-half, half), 2530.0), 1, {"ang": -PI / 2.0, "spread": 0.5, "speed": [40.0, 120.0],
+			Fx.I.burst(Vector2(pp.x + randf_range(-half, half), pp.y + 130.0), 1, {"ang": -PI / 2.0, "spread": 0.5, "speed": [40.0, 120.0],
 				"life": [2.0, 3.6], "size": [5.0, 10.0], "colors": [Color(0.55, 1.0, 0.85, 0.8)], "grav": -8.0, "drag": 0.25, "energy": 1.1})
 		if fw.is_empty() or float(e["fs"]) < 0.45 or Fx.I == null:
 			continue

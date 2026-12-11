@@ -21,6 +21,10 @@ static var vol_sfx := 0.9
 static var shake := 1.0
 static var show_fps := false
 static var hints := true
+static var sketch_int := 1.0       # stile disegnato a mano: intensita' (0 = spento), poi contorni, tratteggio e tremolio
+static var sketch_ink := 1.0
+static var sketch_hatch := 1.0
+static var sketch_wob := 1.0
 static var difficulty := 1
 static var best_score := 0
 static var best_time := 0.0
@@ -53,6 +57,10 @@ static func load_all() -> void:
 	quality = clampi(int(c.get_value("video", "qualita", quality)), 0, 2)
 	bright = clampf(float(c.get_value("video", "luminosita", bright)), 0.6, 1.6)
 	show_fps = bool(c.get_value("video", "contatore_fps", show_fps))
+	sketch_int = clampf(float(c.get_value("video", "disegno_intensita", sketch_int)), 0.0, 1.0)
+	sketch_ink = clampf(float(c.get_value("video", "disegno_contorni", sketch_ink)), 0.0, 2.0)
+	sketch_hatch = clampf(float(c.get_value("video", "disegno_tratteggio", sketch_hatch)), 0.0, 2.0)
+	sketch_wob = clampf(float(c.get_value("video", "disegno_tremolio", sketch_wob)), 0.0, 2.0)
 	vol_music = clampf(float(c.get_value("audio", "musica", vol_music)), 0.0, 1.0)
 	vol_sfx = clampf(float(c.get_value("audio", "effetti", vol_sfx)), 0.0, 1.0)
 	shake = clampf(float(c.get_value("gioco", "scossoni", shake)), 0.0, 1.0)
@@ -73,6 +81,10 @@ static func save() -> void:
 	c.set_value("video", "qualita", quality)
 	c.set_value("video", "luminosita", bright)
 	c.set_value("video", "contatore_fps", show_fps)
+	c.set_value("video", "disegno_intensita", sketch_int)
+	c.set_value("video", "disegno_contorni", sketch_ink)
+	c.set_value("video", "disegno_tratteggio", sketch_hatch)
+	c.set_value("video", "disegno_tremolio", sketch_wob)
 	c.set_value("audio", "musica", vol_music)
 	c.set_value("audio", "effetti", vol_sfx)
 	c.set_value("gioco", "scossoni", shake)
@@ -94,6 +106,10 @@ static func reset_defaults() -> void:
 	vol_sfx = 0.9
 	shake = 1.0
 	show_fps = false
+	sketch_int = 1.0
+	sketch_ink = 1.0
+	sketch_hatch = 1.0
+	sketch_wob = 1.0
 	hints = true
 	difficulty = 1
 
@@ -120,6 +136,14 @@ static func get_v(k: String) -> Variant:
 			return vol_sfx
 		"shake":
 			return shake
+		"sketch_int":
+			return sketch_int
+		"sketch_ink":
+			return sketch_ink
+		"sketch_hatch":
+			return sketch_hatch
+		"sketch_wob":
+			return sketch_wob
 		"showfps":
 			return show_fps
 		"hints":
@@ -151,12 +175,29 @@ static func set_v(k: String, v: Variant) -> void:
 			vol_sfx = float(v)
 		"shake":
 			shake = float(v)
+		"sketch_int":
+			sketch_int = clampf(float(v), 0.0, 1.0)
+		"sketch_ink":
+			sketch_ink = clampf(float(v), 0.0, 2.0)
+		"sketch_hatch":
+			sketch_hatch = clampf(float(v), 0.0, 2.0)
+		"sketch_wob":
+			sketch_wob = clampf(float(v), 0.0, 2.0)
 		"showfps":
 			show_fps = bool(v)
 		"hints":
 			hints = bool(v)
 		"diff":
 			difficulty = int(v)
+	if G != null:
+		apply_game(G)
+	save()
+
+static func reset_sketch() -> void:
+	sketch_int = 1.0
+	sketch_ink = 1.0
+	sketch_hatch = 1.0
+	sketch_wob = 1.0
 	if G != null:
 		apply_game(G)
 	save()
@@ -210,6 +251,10 @@ static func apply_game(g: Game) -> void:
 		g.props.set_shadows(quality > 0 and not g.args.has("noshadow"))
 	if g.post_mat != null:
 		g.post_mat.set_shader_parameter("bright", bright)
+		g.post_mat.set_shader_parameter("sketch", 0.0 if g.args.has("nosketch") else float(g.args.get("sk_int", sketch_int)))
+		g.post_mat.set_shader_parameter("sketch_ink", float(g.args.get("sk_ink", sketch_ink)))
+		g.post_mat.set_shader_parameter("sketch_hatch", float(g.args.get("sk_hatch", sketch_hatch)))
+		g.post_mat.set_shader_parameter("sketch_wobble", float(g.args.get("sk_wob", sketch_wob)))
 	if g.perfmon != null:
 		g.perfmon.set_shown(show_fps and not g.args.has("nofps"))
 	apply_audio()

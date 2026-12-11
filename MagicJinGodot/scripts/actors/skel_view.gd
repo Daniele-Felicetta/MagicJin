@@ -67,6 +67,12 @@ func build(owner_e: Enemy, k: String, scale_f: float) -> void:
 		"rifle":
 			eye_col = Color(0.5, 0.78, 1.0)
 			rag_col = Color(0.30, 0.07, 0.08)
+		"bomber":
+			eye_col = Color(1.0, 0.62, 0.2)
+			rag_col = Color(0.36, 0.17, 0.05)
+		"digger":
+			eye_col = Color(0.85, 1.0, 0.35)
+			rag_col = Color(0.15, 0.11, 0.08)
 		_:
 			eye_col = Color(0.45, 1.0, 0.65)
 			rag_col = Color(0.25, 0.12, 0.35)
@@ -173,7 +179,12 @@ func _weapon_pose(st: String, p: float, sp: float, ph: float) -> void:
 	match kind:
 		"rifle":
 			SkelRifle.pose(self, st, ph)
-		"warrior", "king":
+		"bomber":
+			var lift := -6.0 if st == "windup" else 0.0
+			hand_f = chest + Vector2(25.0, 11.0 + lift + sin(ph * TAU) * 3.0 * sp)
+			hand_b = chest + Vector2(12.0, 17.0 + lift)
+			weapon_dir = Vector2.RIGHT
+		"warrior", "king", "digger":
 			var a := -0.5 + sin(tt * 1.1) * 0.04
 			if st == "windup":
 				a = -2.3 + sin(tt * 40.0) * 0.05

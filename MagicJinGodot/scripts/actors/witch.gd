@@ -11,6 +11,7 @@ var orb_light: PointLight2D
 var face := 1
 var max_hp := Cfg.MAX_HP
 var hp := Cfg.MAX_HP
+var max_mana := Cfg.MAX_MANA
 var mana := Cfg.MAX_MANA
 var shroud_on := false     # dono "Sudario": il velo e' pronto a parare un colpo
 var shroud_cd := 0.0
@@ -23,6 +24,8 @@ var kb_t := 0.0
 var hurt_t := 0.0
 var coyote := 0.0
 var jump_buf := 0.0
+var dash_buf := 0.0        # scatto premuto durante un fermo immagine: resta in attesa per un istante
+var raise_buf := 0.0       # risveglio premuto durante un fermo immagine: idem
 var air_jumps := 1
 var cd_fire := 0.0
 var cd_arcane := 0.0
@@ -57,6 +60,15 @@ var safe := Vector2.ZERO
 var safe_t := 0.0
 var step_t := 0.0
 var input_on := true      # false nella schermata del titolo
+# --- discesa ---
+var cd_arcano := 0.0       # ricarica dell'arcano
+var arcano_buf := 0.0
+var slamming := false      # Schianto abissale in corso
+var spectre_t := 0.0       # Forma spettrale
+var cloak_cd := 0.0        # mantello di nebbia
+var dash_count := 0        # campana dei morti
+var flame_acc := 0.0       # scia ardente
+var glide_acc := 0.0
 
 func setup(game: Game) -> void:
 	g = game
@@ -87,9 +99,9 @@ func spawn(feet: Vector2) -> void:
 	b.vx = 0.0
 	b.vy = 0.0
 	face = 1
-	max_hp = Cfg.MAX_HP + (2 if g.has_boon("heart") else 0)
+	update_limits()
 	hp = max_hp
-	mana = Cfg.MAX_MANA
+	mana = max_mana
 	shroud_on = g.has_boon("shroud")
 	shroud_cd = 0.0
 	echo_t = 0.0
@@ -100,6 +112,8 @@ func spawn(feet: Vector2) -> void:
 	hurt_t = 0.0
 	coyote = 0.0
 	jump_buf = 0.0
+	dash_buf = 0.0
+	raise_buf = 0.0
 	air_jumps = 1
 	cd_fire = 0.0
 	cd_arcane = 0.0
@@ -121,6 +135,11 @@ func spawn(feet: Vector2) -> void:
 	aim = Vector2.RIGHT
 	last_spell = "fire"
 	squash = 0.0
+	cd_arcano = 0.0
+	arcano_buf = 0.0
+	slamming = false
+	spectre_t = 0.0
+	cloak_cd = 0.0
 	safe = feet
 	safe_t = 0.0
 	position = feet
@@ -128,6 +147,19 @@ func spawn(feet: Vector2) -> void:
 	view.scale = Vector2.ONE
 	view.snap()
 	reset_physics_interpolation()
+
+# cuori e mana massimi: doni e, nella discesa, reliquie e Santuario
+func update_limits() -> void:
+	max_hp = Cfg.MAX_HP + (2 if g.has_boon("heart") else 0)
+	max_mana = Cfg.MAX_MANA
+	if g.run != null:
+		max_hp = maxi(1, max_hp + g.run.hp_bonus())
+		max_mana = g.run.max_mana()
+	hp = mini(hp, max_hp)
+	mana = minf(mana, max_mana)
+
+func regen_mul() -> float:
+	return Settings.mana_mul() * (g.run.regen_mul() if g.run != null else 1.0)
 
 func chest() -> Vector2:
 	return Vector2(b.x, b.y - 80.0)
@@ -188,7 +220,16 @@ func spells(dt: float) -> void:
 		elif no_mana_t <= 0.0:
 			no_mana_t = 0.7
 			g.hud_note("Anima esaurita")
-	if input_on and Inp.pressed("raise") and cd_raise <= 0.0 and not charging:
+	if input_on and g.run != null:
+		_arcano_input()
+	var raise_want := input_on and (Inp.pressed("raise") or raise_buf > 0.0)
+	var it := g.focus_interact
+	if it != null and (raise_want or (input_on and Inp.pressed("use"))):
+		raise_buf = 0.0
+		raise_want = false
+		it.use()
+	if raise_want and cd_raise <= 0.0 and not charging:
+		raise_buf = 0.0
 		var rr := Minions.nearest_remains(g, self)
 		if rr == null:
 			cd_raise = 0.35
@@ -245,7 +286,50 @@ func spells(dt: float) -> void:
 			cd_arcane = Cfg.ARCANE_CD
 			cast_t = 0.25
 	if not charging:
-		mana = minf(Cfg.MAX_MANA, mana + Cfg.MANA_REGEN * Settings.mana_mul() * dt)
+		mana = minf(max_mana, mana + Cfg.MANA_REGEN * regen_mul() * dt)
+
+# arcano (Q): serve la discesa e un grimorio
+func _arcano_input() -> void:
+	if not (Inp.pressed("arcano") or arcano_buf > 0.0) or charging:
+		return
+	arcano_buf = 0.0
+	if g.run.arcano == "":
+		g.hud_note("Non hai ancora un arcano: cerca un grimorio")
+	elif cd_arcano > 0.0:
+		g.hud_note("L'arcano si sta ricaricando (%d s)" % ceili(cd_arcano))
+	else:
+		aim = aim_vec(Input.is_mouse_button_pressed(MOUSE_BUTTON_XBUTTON1))
+		Arcana.cast(g, self)
+
+# velocita' di corsa: stivali e forma spettrale
+func speed_mul() -> float:
+	var m := 1.25 if spectre_t > 0.0 else 1.0
+	return m * (g.run.speed_mul() if g.run != null else 1.0)
+
+# la fenice la riporta in piedi dov'e' caduta (o all'ultimo punto sicuro)
+func revive() -> void:
+	dead = false
+	dead_t = 0.0
+	hp = maxi(2, int(max_hp * 0.5))
+	mana = max_mana
+	inv = 3.0
+	b.x = safe.x
+	b.y = safe.y - 1.0
+	b.vx = 0.0
+	b.vy = 0.0
+	position = Vector2(b.x, b.y)
+	reset_physics_interpolation()
+	view.modulate = Color.WHITE
+	view.scale = Vector2.ONE
+	view.snap()
+	body_light.energy = 0.62
+	Sfx.play("relic")
+	Sfx.play("boon")
+	Fx.I.flash(Color(1.0, 0.6, 0.25), 0.7)
+	Fx.I.pulse(mid(), 800.0, 1.2, Color(1.0, 0.6, 0.2), 2.6, true)
+	Fx.I.burst(mid(), 60, {"speed": [150.0, 700.0], "life": [0.6, 1.5], "size": [8.0, 18.0], "colors": [Color(1.0, 0.85, 0.45), Color(1.0, 0.5, 0.15)], "grav": -200.0, "drag": 1.4})
+	g.banner("La fenice ti rialza", 3.0)
+	Boons.hit_area(g, mid(), 320.0, 6, 2.5, true)
 
 # ---------- ciclo ----------
 func tick(dt: float) -> void:
@@ -269,6 +353,11 @@ func tick(dt: float) -> void:
 	cd_arcane = maxf(0.0, cd_arcane - dt)
 	cd_soul = maxf(0.0, cd_soul - dt)
 	cd_raise = maxf(0.0, cd_raise - dt)
+	dash_buf = maxf(0.0, dash_buf - dt)
+	raise_buf = maxf(0.0, raise_buf - dt)
+	arcano_buf = maxf(0.0, arcano_buf - dt)
+	cd_arcano = maxf(0.0, cd_arcano - dt)
+	cloak_cd = maxf(0.0, cloak_cd - dt)
 	WitchMove.step(self, dt)
 	Boons.tick_player(self, dt)
 	spells(dt)
@@ -284,7 +373,7 @@ func tick(dt: float) -> void:
 	if inv <= 0.0 and dash_inv <= 0.0 and g.level.spike_hit(b):
 		if hurt(1, b.x):
 			b.vy = -920.0
-	if b.y > Cfg.VOID_Y:
+	if b.y > g.level.void_y:
 		fall()
 	position = Vector2(b.x, b.y)
 	# aura spettrale
@@ -303,7 +392,21 @@ func tick(dt: float) -> void:
 		al = 0.5
 	elif inv > 0.0 and int(t * 24.0) % 2 == 1:
 		al = 0.38
-	view.modulate = Color(1, 1, 1, al)
+	view.modulate = Color(0.55, 1.35, 1.1, 0.5) if spectre_t > 0.0 else Color(1, 1, 1, al)
+
+# Durante un fermo immagine (colpo, uccisione) il gioco non legge i tasti: il salto, lo scatto e il risveglio premuti in
+# quell'attimo si tengono da parte per il tempo del buffer, cosi' la ripresa li esegue invece di perderli.
+func latch_presses() -> void:
+	if not input_on:
+		return
+	if Input.is_action_just_pressed("jump"):
+		jump_buf = Cfg.JUMP_BUFFER
+	if Input.is_action_just_pressed("dash"):
+		dash_buf = Cfg.JUMP_BUFFER
+	if Input.is_action_just_pressed("raise") or Input.is_action_just_pressed("use"):
+		raise_buf = Cfg.JUMP_BUFFER
+	if Input.is_action_just_pressed("arcano"):
+		arcano_buf = Cfg.JUMP_BUFFER
 
 func dust(n: int) -> void:
 	Fx.I.burst(Vector2(b.x, b.y - 2.0), n, {"ang": -PI / 2.0, "spread": PI * 0.9, "speed": [60.0, 180.0], "life": [0.25, 0.5], "size": [10.0, 22.0], "colors": [Color(0.55, 0.52, 0.62, 0.5), Color(0.38, 0.35, 0.45, 0.5)], "add": false, "grav": 120.0, "end": 1.6})
@@ -329,6 +432,8 @@ func hurt(n: int, from_x: float) -> bool:
 		return false
 	if inv > 0.0 or g.args.has("god"):       # --god: invulnerabile (solo per le prove)
 		return false
+	if RunFx.cloak(g, self):
+		return false
 	if Boons.shroud_absorb(self):
 		return true
 	g.combo_break()
@@ -344,6 +449,7 @@ func hurt(n: int, from_x: float) -> bool:
 	b.on_ground = false
 	charging = false
 	charge = 0.0
+	slamming = false
 	Sfx.play("hurt")
 	Fx.I.shake(12.0, 0.25)
 	Fx.I.freeze(0.06)
@@ -352,6 +458,8 @@ func hurt(n: int, from_x: float) -> bool:
 	g.damage_flash = 1.0
 	if hp <= 0:
 		die()
+	else:
+		RunFx.on_hurt(g, self)
 	return true
 
 func fall() -> void:
@@ -378,6 +486,8 @@ func die() -> void:
 	dead = true
 	hp = 0
 	charging = false
+	slamming = false
+	spectre_t = 0.0
 	dead_t = 0.0
 	Sfx.play("die")
 	Fx.I.shake(20.0, 0.5)
@@ -392,7 +502,7 @@ func soul_cost() -> float:
 	return Cfg.SOUL_MANA * (0.7 if g.has_boon("wisps") else 1.0)
 
 func add_mana(n: float) -> void:
-	mana = minf(Cfg.MAX_MANA, mana + n)
+	mana = minf(max_mana, mana + n)
 
 func rect() -> Rect2:
 	return b.rect()

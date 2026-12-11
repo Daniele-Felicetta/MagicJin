@@ -1,17 +1,22 @@
 class_name Gate
 extends Node2D
-# Cancellata della sala del boss: cala dall'alto dietro la strega e si risolleva alla fine.
+# Cancellata di un passaggio: cala dall'alto (o scorre di traverso su un passaggio nel pavimento), blocca la strada
+# e si riapre. Chiusa, le sue tile contano come solide.
 
 var g: Game
+var tiles := Rect2i()
 var rect: Rect2
+var flat := false         # passaggio verticale (una grata orizzontale)
 var closed := false
-var drop := 0.0           # 0 = alzata, 1 = chiusa
+var drop := 0.0           # 0 = aperta, 1 = chiusa
 var landed := true
 var occ: LightOccluder2D
 
-func setup(game: Game) -> void:
+func setup(game: Game, r: Rect2i) -> void:
 	g = game
-	rect = g.level.gate_rect()
+	tiles = r
+	rect = Rect2(Vector2(r.position * Cfg.TILE), Vector2(r.size * Cfg.TILE))
+	flat = r.size.y == 1
 	position = rect.position
 	z_index = Cfg.Z_FRONTPROP - 4
 	var op := OccluderPolygon2D.new()
@@ -23,15 +28,19 @@ func setup(game: Game) -> void:
 	add_child(occ)
 
 func close() -> void:
+	if closed:
+		return
 	closed = true
 	landed = false
-	g.level.gate_closed = true
+	g.level.closed_gates.append(tiles)
 	Sfx.play("gate")
 	Fx.I.shake(12.0, 0.8)
 
 func open() -> void:
+	if not closed:
+		return
 	closed = false
-	g.level.gate_closed = false
+	g.level.closed_gates.erase(tiles)
 	occ.visible = false
 	Sfx.play("gate")
 
@@ -50,6 +59,9 @@ func tick(dt: float) -> void:
 
 func _draw() -> void:
 	if drop <= 0.001:
+		return
+	if flat:
+		_draw_flat()
 		return
 	var h := rect.size.y
 	var w := rect.size.x
@@ -71,3 +83,20 @@ func _draw() -> void:
 		draw_line(Vector2(-6.0, y - 3.0), Vector2(w + 6.0, y - 3.0), hi, 1.4)
 	# teschio sul portone
 	BoneArt.skull(self, Vector2(w * 0.5, y0 + h * 0.5), 1.0, 0.0, 0.0)
+
+# grata di ferro che si chiude dai due lati sopra una botola
+func _draw_flat() -> void:
+	var w := rect.size.x
+	var half := w * 0.5 * drop
+	var iron := Color(0.26, 0.24, 0.32)
+	var hi := Color(0.5, 0.48, 0.62)
+	for side in 2:
+		var x0 := 0.0 if side == 0 else w - half
+		draw_rect(Rect2(x0, 0.0, half, 22.0), iron)
+		draw_line(Vector2(x0, 3.0), Vector2(x0 + half, 3.0), hi, 2.0)
+		var x := x0 + 10.0
+		while x < x0 + half - 4.0:
+			BoneArt.tri(self, Vector2(x - 6.0, 2.0), Vector2(x + 6.0, 2.0), Vector2(x, -14.0), iron)
+			x += 26.0
+	if drop > 0.95:
+		BoneArt.skull(self, Vector2(w * 0.5, 12.0), 1.0, 0.0, 0.0)

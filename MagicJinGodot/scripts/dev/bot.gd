@@ -21,6 +21,7 @@ var deaths := 0
 var dead_wait := 0.0
 var last_state := ""
 var trace_t := 0.0
+var rogue: RogueBot
 
 func setup(game: Game, script_name: String) -> void:
 	g = game
@@ -99,6 +100,12 @@ func _auto(dt: float) -> void:
 			dead_wait = 0.0
 			print("[bot] doni offerti: %s" % str(g.boon_screen.offers))
 			g.boon_screen.pick(randi() % g.boon_screen.offers.size())
+		return
+	if g.run != null:                          # discesa roguelite: la guida RogueBot
+		if rogue == null:
+			rogue = RogueBot.new(g)
+		if rogue.tick(dt):
+			get_tree().quit()
 		return
 	if g.state != "play":
 		return
@@ -229,4 +236,4 @@ func _boss_fight(dt: float) -> void:
 	log_t += dt
 	if log_t >= 10.0:
 		log_t = 0.0
-		print("[bot] boss hp=%d/%d fase2=%s mana=%d hp=%d" % [g.boss.hp, g.boss.max_hp, str(g.boss.phase2), int(g.player.mana), g.player.hp])
+		print("[bot] boss hp=%d/%d fase=%d mana=%d hp=%d" % [g.boss.hp, g.boss.max_hp, (g.boss as BossBase).phase, int(g.player.mana), g.player.hp])
